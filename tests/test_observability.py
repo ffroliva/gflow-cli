@@ -10,6 +10,7 @@ import tomllib
 import warnings
 from io import StringIO
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -162,6 +163,75 @@ def test_cli_passes_the_log_level_setting(monkeypatch: pytest.MonkeyPatch) -> No
     result = CliRunner().invoke(cli.main, ["docs"])
     assert result.exit_code == 0, result.output
     assert seen and seen[0][1] == LogLevel.ERROR
+
+
+_TOKEN = "ya29." + "a0AfB_0123456789abcdef"  # built from parts: no scanner reads a literal token
+
+
+class _Opaque:
+    def __repr__(self) -> str:
+        return f"<Opaque {_TOKEN}>"
+
+
+@pytest.mark.parametrize("log_format", [LogFormat.JSON, LogFormat.TEXT])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"detail": f"refused {_TOKEN}"},
+        {"problem": {"errors": [{"detail": (f"Bearer {_TOKEN}",)}]}},
+        {"headers": {"Authorization": "short"}, "password": "short"},
+        {"token": "short", "secret": "short"},
+        {"nested": [{"recaptchaToken": "short", "TOKEN": "short", "Secret": "short"}]},
+        {"jar": [{"name": "SAPISID", "value": "short"}]},
+        {"payload": _Opaque()},
+        {"body": f"cookie: SAPISID={_TOKEN}".encode()},
+    ],
+)
+def test_no_field_of_a_log_event_carries_a_credential(
+    monkeypatch: pytest.MonkeyPatch, log_format: LogFormat, fields: dict[str, Any]
+) -> None:
+    """The last step before the renderer: a call site that forgot to scrub does not leak."""
+    err = _stderr(monkeypatch)
+    configure_logging(log_format, LogLevel.INFO)
+    structlog.get_logger("test").warning(f"event {_TOKEN}", safe="kept", count=3, **fields)
+    out = err.getvalue()
+    assert _TOKEN not in out and "short" not in out, out
+    assert "<redacted" in out and "kept" in out
+
+
+@pytest.mark.parametrize("log_format", [LogFormat.JSON, LogFormat.TEXT])
+def test_an_exception_in_a_log_is_scrubbed(
+    monkeypatch: pytest.MonkeyPatch, log_format: LogFormat
+) -> None:
+    err = _stderr(monkeypatch)
+    configure_logging(log_format, LogLevel.INFO)
+    try:
+        try:
+            raise ValueError(f"inner {_TOKEN}")
+        except ValueError as exc:
+            raise RuntimeError(f"outer {_TOKEN}") from exc
+    except RuntimeError:
+        structlog.get_logger("test").exception("failed")
+    out = err.getvalue()
+    assert _TOKEN not in out
+    assert "RuntimeError" in out and "ValueError" in out and "inner" in out
+
+
+def test_ordinary_log_fields_are_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    err = _stderr(monkeypatch)
+    configure_logging(LogFormat.JSON, LogLevel.INFO)
+    fields = {
+        "task_id": "3a56bb5e-92a2-44f4-9992-3c6a9bf0cd14",
+        "count": 2,
+        "ratio": 0.5,
+        "done": True,
+        "none": None,
+        "path": "/home/me/out/clip.mp4",
+        "ids": ["a", "b"],
+    }
+    structlog.get_logger("test").warning("event", **fields)
+    line = json.loads(err.getvalue())
+    assert {key: line[key] for key in fields} == fields
 
 
 def _install_log_capture() -> structlog.testing.LogCapture:

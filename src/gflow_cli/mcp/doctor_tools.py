@@ -13,13 +13,12 @@ from gflow_cli.services import doctor
 @server.tool(
     name="gflow_doctor_composer",
     description=(
-        "Report which composer Flow serves a profile on one flow.google.com project: classic, "
-        "agent_mode (the Agent switch is on), agent_panel (the agent panel is open), agent_only "
-        "(#799: text-to-image and text-to-video only) or unknown. Read-only and credit-free: it "
-        "opens the project in the profile's browser under the profile lease and clicks nothing "
-        "on the project page, so it never closes the panel or switches agent mode off; the usual "
-        "browser startup may pick the profile's own account on Google's account chooser. One "
-        "page load is a snapshot. "
+        "Report the composer on one flow.google.com project page load. Possible values are "
+        "classic, direct_command (slash commands), agent_mode (Agent switch on), agent_panel "
+        "(side panel open), agent_only (#799, text-to-image and text-to-video only) and unknown. "
+        "This read-only check costs no credits. It opens the project in the profile's browser "
+        "under the profile lease and clicks nothing on the project page. Browser startup may "
+        "pick the profile's own account on Google's account chooser. "
         "Same verdict as `gflow doctor --composer PROJECT_ID`."
     ),
 )

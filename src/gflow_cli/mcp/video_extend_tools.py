@@ -21,6 +21,7 @@ from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp import tools as common
+from gflow_cli.mcp.idempotency import IdempotencyKeyParam
 from gflow_cli.mcp.out_file import OutFileParam, checked_input
 from gflow_cli.mcp.server import server
 from gflow_cli.services.provider_media import refuse_provider_media
@@ -205,6 +206,7 @@ async def gflow_extend_video(  # noqa: PLR0913
     out_file: OutFileParam = None,
     wait: common._WaitParam = True,  # pyright: ignore[reportPrivateUsage]
     browser_visibility: common.BrowserVisibilityParam = None,
+    idempotency_key: IdempotencyKeyParam = None,
 ) -> dict[str, Any]:
     """Continue a local video file or Flow clip UUID by one segment on flow.google.com.
 
@@ -256,7 +258,11 @@ async def gflow_extend_video(  # noqa: PLR0913
     assert payload is not None
     payload["browser_visibility"] = browser_visibility
     result = await common._run_generation_task(  # pyright: ignore[reportPrivateUsage]
-        profile=resolved_profile, task_type="extend", payload=payload, wait=wait
+        profile=resolved_profile,
+        task_type="extend",
+        payload=payload,
+        wait=wait,
+        idempotency_key=idempotency_key,
     )
     result["params"] = {
         "source": source,

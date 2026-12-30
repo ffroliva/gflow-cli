@@ -10,6 +10,9 @@ CLI command reference. For environment variables see [CONFIGURATION](CONFIGURATI
 gflow [OPTIONS] COMMAND [ARGS]...
 
 Commands:
+  setup     Guide sign-in and MCP client selection, then run diagnostics.
+    --non-interactive           Run diagnostics only, without prompts.
+
   docs      Browse gflow's own documentation (offline, read-only).
     (no args)                   List every topic and what it covers.
     TOPIC                       Print one page as raw Markdown (pipes cleanly).
@@ -46,6 +49,13 @@ Commands:
   media     Manage generated media items.
     trash                       Move a generated item to Flow's Trash (credit-free).
     restore                     Restore a trashed item to its project (credit-free).
+
+  collection Manage nested Flow project collections / folders (credit-free).
+    list                        List collections (and optionally items) in a project.
+    create                      Create a collection or nested slash path idempotently.
+    move                        Move media item(s) into a collection or project root.
+    rename                      Rename an existing collection in place.
+    delete                      Delete a collection and move its contents to Trash.
 
   scene     Compose Flow Scenes (Add Clip) — credit-free REST.
     create                      Compose ordered, trimmable clips into a scene (optional extended .mp4).
@@ -130,6 +140,45 @@ quota; `--image` is free). Reads, local catalog work, local conversions (`image 
 `video assemble`, `video captions`), and server-side composition (`scene create`) are `false`.
 
 Note: `--profile NAME` is **per-subcommand**, not global — pass it after the subcommand name (e.g. `gflow image t2i "..." --profile experiments`, not `gflow --profile experiments image t2i ...`).
+
+### `gflow collection`
+
+Manage nested Google Flow project folders over the wire (0 credits). Making a new folder (`create`, `move --create-if-missing`) uses a headless browser unless `GFLOW_CLI_WIRE_WRITES=1` and the direct write is available; every other step uses one only when the direct read is off (the macOS default) or unavailable, for example under a proxy:
+
+```bash
+gflow collection list --project <PROJECT_ID> [--items] [--collection PATH_OR_ID] [--json]
+gflow collection create "World/Locs/Area/Assets" --project <PROJECT_ID> [--parent PATH_OR_ID] [--json]
+gflow collection move <MEDIA_ID...> --project <PROJECT_ID> [--collection PATH_OR_ID] [--create-if-missing] [--json]
+gflow collection rename "Old/Path" "NewName" --project <PROJECT_ID> [--json]
+gflow collection delete "Old/Path" --project <PROJECT_ID> --yes [--json]
+```
+
+Without `--profile`, these commands use the configured default or the only saved profile. If no
+profile exists, run `gflow auth login`; if multiple profiles have no default, run
+`gflow auth use <name>` or pass `--profile NAME`.
+
+Pass `--collection PATH_OR_ID` to single-prompt `gflow image t2i`, `gflow image i2i`, or `gflow image generate` to auto-move generated images into a collection (creating missing path segments).
+If Flow confirms only some items, or the move fails, the images stay saved and a warning names what
+was not moved (`missing_ids` or `collection_move_error` in `--json`).
+
+`PATH_OR_ID` is a collection UUID or the full path from the project root: `Props` means the root
+folder `Props`, never `World/Props`.
+
+Flow lists a change about 10 s late (measured 2026-12-28). `create`, `move`, `rename` and `delete`
+therefore wait, for about 45 s at most (a later step still reads once), until Flow's listing shows it, so a script can run them one after
+another. If the listing is still behind, the command succeeds and `--json` has
+`"listing_pending": true`: check `collection list` before you create the same path again. Two
+commands that create the same path at the same time can still make two folders. A generation or an
+upload with `--collection` waits the same way before it prints its result; the files are already
+saved.
+
+An image inside a collection works as `image i2i --ref <media id>` wherever gflow sends the request
+directly ([DIRECT_TRANSPORT](DIRECT_TRANSPORT.md) lists the shapes; the default model at any of the
+five common aspects is one). Any other shape goes through Flow's composer, which finds only images
+in the project root: the command stops with exit 32, uncharged. Pass the local file to `--ref`
+there, or move the image to the root first.
+
+Local copies follow collections; see the note under media Trash below.
 
 ## `gflow docs`
 
@@ -291,8 +340,11 @@ Options:
   --project ID              Upload into this existing project (default: GFLOW_CLI_PROJECT, else a new one).
   --profile NAME            Profile name (overrides default).
   --transport NAME          Override the transport strategy.
+  --collection PATH_OR_ID   Put the image into this collection (slash paths are created if missing).
   -o, --output json|table   Output format; --json is an alias for -o json.
 ```
+
+With `--collection`, a failed move leaves the upload in place and reports `collection_move_error`.
 
 The uploader **validates the file's magic bytes** (PNG `\x89PNG`, JPEG `\xff\xd8\xff`, WebP `RIFF...WEBP`, or GIF87a/89a) and the **20 MB size cap** before any browser starts; anything else exits 2 and nothing is sent. An upload Flow refuses exits 27 (`MediaUploadRejectedError`). With `--project` the browser runs headless under `GFLOW_CLI_BROWSER_VISIBILITY=auto`, as for `image i2i --ref`; creating a new project keeps it headed ([BROWSER_MODES.md](BROWSER_MODES.md)).
 
@@ -485,9 +537,22 @@ What becomes what:
   typeface, so Chinese, Japanese and Korean text keeps its font in PowerPoint.
 - `rect` (rounded or not), `circle`, `ellipse` and `line` become native shapes; `path`,
   `polygon` and `polyline` become custom geometry (arcs and quadratic curves are converted to
-  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over;
-  a single `feDropShadow` filter becomes an outer shadow, and `marker-start` / `marker-end`
-  arrowheads become line-end arrows.
+  cubic Béziers). Solid fills, linear and radial gradients, strokes, dash and opacity carry over.
+  `marker-start` and `marker-end` arrowheads become line-end arrows.
+- Shapes and `<image>` layers retain editable outer shadows from a single `feDropShadow`
+  with `in="SourceGraphic"` or no `in` attribute. A composite filter can also place
+  `SourceGraphic` over a coloured, blurred `SourceAlpha` with an optional offset. Both forms
+  require user-space coordinates and no explicit filter or primitive bounds. A Gaussian
+  blur must omit `edgeMode` or use `none`. An omitted `stdDeviation` means zero for
+  `feGaussianBlur` and two for `feDropShadow`. PowerPoint uses one blur radius, so two
+  deviations are averaged. A picture with a clip path keeps its supported crop and
+  rounded corners, but its shadow is omitted and counted under `degraded.filter`.
+- For unstroked rectangles, ellipses and pictures that fill their viewport, the converter
+  counts a loss under `degraded.filter` when the shifted shadow box crosses the default
+  10% filter margin. Only a sharp shadow wholly outside the region is omitted. Blurred
+  and partially clipped shadows stay editable and may extend farther in PowerPoint.
+  The check measures displacement alone, so clipping confined to the blur can go uncounted.
+  Clipping is also approximate for strokes, custom paths and letterboxed pictures.
 - `<image>` becomes a picture, cropped like `preserveAspectRatio` `slice` and clipped to a
   rounded rectangle when its `clip-path` is one. Images load only from the SVG's own folder or
   from `data:` URIs; remote URLs, other schemes, rooted or UNC paths (`/x.png`, `//host/share`,
@@ -527,7 +592,7 @@ that file to `gflow video assemble --voiceover`.
 
 ```text
 gflow voice tts TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini|elevenlabs]
-  [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--max-credits N] [--json]
+  [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--max-credits N] [--timings] [--json]
 ```
 
 Install Edge support with `pip install 'gflow-cli[tts]'`; it defaults to `en-US-AndrewNeural`.
@@ -552,6 +617,21 @@ narrated is refused with exit 11 before it is billed. A hidden `.<file name>.loc
 output; it is safe to delete when nothing is running.
 The `--json` result includes `expected_cost`, `cost` (from `character-cost` when returned), and
 `cost_unit` (`"credits"`).
+
+Pass `--timings` to also write a `words/1` sidecar at `<out-file>.words.json` beside the audio
+file and add `timings_path` to the `--json` output (omitted without `--timings`). Edge
+(`boundary="WordBoundary"`) and ElevenLabs (`/with-timestamps`) report `source: "native"` timings
+with integer milliseconds (`start_ms >= 0`, `end_ms >= start_ms`, non-decreasing `start_ms`).
+Install `gflow-cli[tts,chain]` for Edge or `gflow-cli[chain]` for ElevenLabs. PyAV measures
+`audio.duration_ms` from the MP3, including silence after the last word. Missing PyAV and
+existing sidecars (including dangling links) stop these requests before synthesis. As with
+`--out-file`, an empty file older than 60 seconds is cleared.
+
+**Gemini bills for synthesis even with `--timings`.** It saves the audio and then returns a
+`ConfigurationError` because Gemini provides no native timings and gflow has no forced aligner.
+Omit `--timings` for Gemini. If ElevenLabs returns audio with missing or invalid alignment,
+gflow keeps the billed audio and reports its path in a `WireFormatError`. Neither failure
+writes a sidecar.
 
 ## `gflow audio narrate`
 
@@ -592,7 +672,7 @@ seconds = 30.0          # Flow Music accepts 0.5 to 600
 source = "flow-music"   # requires --allow-public-clips and `gflow auth login --music`
 ```
 
-- **Flow Music (`source = "flow-music"`).** Sign in once per profile with `gflow auth login --music [--profile NAME]`; subsequent runs renew the Supabase refresh token without a browser and save the rotated token with owner-only permissions. Because Flow Music serves clips from an unlisted public URL by default, `--allow-public-clips` is required before any request is sent (otherwise exit 11, nothing billed). Flow Music ignores exact clip durations, so gflow trims or loops the delivered audio to `seconds` as MP3 (using PyAV from `gflow-cli[chain]`, or `ffmpeg` on `PATH`) and records both `requested_seconds`, `delivered_seconds`, and `public_url` in `manifest.json`. `influence` is not supported by Flow Music and is refused pre-submit.
+- **Flow Music (`source = "flow-music"`).** Sign in once per profile with `gflow auth login --music [--profile NAME]`; subsequent runs renew the Supabase refresh token without a browser and save the rotated token with owner-only permissions. Because Flow Music serves clips from an unlisted public URL by default, `--allow-public-clips` is required before any request is sent (otherwise exit 11, nothing billed). Flow Music ignores exact clip durations, so gflow trims or loops the delivered audio to `seconds` as MP3 (using PyAV from `gflow-cli[chain]`, or `ffmpeg` on `PATH`) and records both `requested_seconds`, `delivered_seconds`, and `public_url` in `manifest.json`. `influence` is not supported by Flow Music and is refused pre-submit. Songs are instrumental only: gflow has no option for lyrics. Only the trimmed or looped MP3 is saved; the complete song is at `public_url`, and how long it stays there is not measured, so download it if you want to keep it. Do that before `--force`, which replaces the record. Flow Music also marked the measured clips as allowed for public use (`allow_public_use: true`); gflow does not change that setting. How it works: [ARCHITECTURE § Flow Music](ARCHITECTURE.md#flow-music-a-separate-service).
 - **Openverse (`source = "openverse"`).** Free, no account and no key: the prompt is a search of
   [Openverse](https://openverse.org)'s audio library (Freesound and Jamendo recordings), not a
   generation, so write it as plain search words (`door slam`, `rain on a window`) and expect a
@@ -621,10 +701,13 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
 - **`--dry-run`** lists the sounds as `planned` with the seconds to generate and the expected
   cost; it needs no key and sends nothing. With `--max-credits` it fails as the run would
   (exit 45) when the expected cost exceeds the cap.
-- **`--max-credits N`** caps the run's summed cost in ElevenLabs credits, checked against
-  estimates. Before each request the run adds the next sound's expected cost (10 per second) to
-  what it has spent, as reported by the reply's `character-cost` header, and refuses a request
-  whose estimate would exceed the cap (exit 45). The estimate does not bound the charge: if a
+- **`--max-credits N`** caps the run's summed cost in the credits of the plan's provider
+  (ElevenLabs or Flow Music), checked against estimates. Before each request the run adds the next
+  sound's expected cost (ElevenLabs: 10 per second; Flow Music: 5 per song, whatever its length) to
+  what it has spent, and refuses a request whose estimate would exceed the cap (exit 45). The spent
+  figure comes from ElevenLabs' `character-cost` reply header, or from the Flow Music balance read
+  before and after the song. That difference includes anything else the account spends on Flow Music in
+  between, so `spent` can be higher than the run's own charge. The estimate does not bound the charge: if a
   reply charges more than its estimate, the run can pass the cap by the difference; it then
   stops after that sound, also with exit 45. A reply that states no charge leaves the sound's
   `cost` `null` (its `estimated_cost` is still recorded) and the file is kept; `spent` then
@@ -691,6 +774,39 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
   carries `status: "fail"` and the problem details under `error`.
 
 MCP twin: `gflow_generate_audio` ([MCP](MCP.md)).
+
+## `gflow video seam`
+
+Read-only local helper to find the best cut point inside the overlap window between two sequential
+clips (end of `CLIP_A`, start of `CLIP_B`) before trimming and joining with `gflow video assemble`.
+Opens no browser, modifies no files, and spends no Flow credits. Needs the `chain` extra
+(`pip install 'gflow-cli[chain]'`); uses NumPy when installed and falls back to pure Python.
+
+```bash
+gflow video seam CLIP_A CLIP_B --overlap SECONDS [--max-score FLOAT] [--sample-fps FLOAT] [--json]
+```
+
+- **`--overlap SECONDS`** *(required, `(0, 60]`)*: overlap window at the end of `CLIP_A` and start of `CLIP_B`.
+- **`--max-score FLOAT`** *(default `0.2`, `(0, 1]`)*: maximum acceptable difference score. Exceeding it exits non-zero with `VideoAssemblyError` (`charged: "no"`).
+- **`--sample-fps FLOAT`** *(default `24.0`, `[1, 60]`)*: frame sampling rate for the 96×54 grayscale comparison.
+
+Use self-contained files such as MP4, MOV, MKV or WebM. Playlists are refused before decoding
+segments. Every sample in one clip is compared with every sample in the other, so the overlap
+in seconds multiplied by the sampling rate must be at most 240. At the default 24 fps the
+maximum overlap is 10 seconds. For a 60-second window use `--sample-fps 4`.
+If the first clip has no duration metadata, the decoder checks a rolling window of
+`--overlap` seconds throughout the clip. It stops if any window would retain more than
+16,384 frames, even if the final window fits. Choose a shorter overlap in that case.
+
+Reports `a_from`, `cut_a`, `cut_b`, `drift` (`cut_b - (cut_a - a_from)`), `score`, `nominal_score`,
+`max_score`, `sample_fps`, `frames_a`, and `frames_b`. Positive `drift` means the same moment lands
+later in `CLIP_B` than its nominal position.
+
+Only frames that start inside the overlap qualify. If the window contains no frame, increase
+`--overlap` to include one. Inspect the cut before trimming. A low score can also occur on two
+flat frames with no visible motion.
+
+MCP twin: `gflow_video_seam` ([MCP](MCP.md)).
 
 ## `gflow video transcribe` and `gflow video captions`
 
@@ -957,6 +1073,9 @@ Options:
                                                               [default: 9:16]
   -n, --count INTEGER       How many images to generate (1-4).  [default: 1]
   --out PATH                Output directory (see "Output paths" below).
+  --collection ID_OR_PATH   Move the images into this Flow collection and save
+                            them under its path. See "gflow collection".
+                            Single-prompt only.
   --project ID              Generate in this EXISTING Flow project instead of a
                             scratch project. Required to reference locked
                             entities/assets in that project. With several
@@ -974,16 +1093,15 @@ Options:
                             `creative-director:style=cinema`. Repeatable; applied
                             per prompt on multi-prompt/batch. See "Prompt tools".
   --ui-mode [auto|classic|agentic]
-                            Require a Flow UI arm: classic (hard aspect
-                            controls) / agentic (chat surface; forced by -i) /
-                            auto (default) — auto resolves to classic, the only
-                            arm that can satisfy an image request (#595).
-                            Aborts exit 28 if unreachable.
+                            On labs.google, auto requests classic unless -i
+                            needs agentic. An unavailable mode exits 28.
+                            Agentic rules out direct HTTP. UI recovery on
+                            flow.google.com can leave the Agent switch off.
+                            Single-prompt only. Batch uses GFLOW_CLI_UI_MODE.
   --thinking-level [low|medium|high]
                             Image thinking level in Flow's settings pane (low,
                             medium, or high; when omitted, Flow's existing
                             setting is left untouched). Single-prompt only.
-                            Single-prompt only; batch uses GFLOW_CLI_UI_MODE.
   --resolution [1k|2k]      Native image resolution in Flow's settings pane,
                             Nano Banana 3 only (--model nano3); case-
                             insensitive. When omitted, Flow's existing setting
@@ -1004,7 +1122,7 @@ Options:
 |---|---|---|
 | `nano2` (also `nano21`, `nano2.1`, `nano-2.1`) | Nano Banana 2 (`NARWHAL`) | Default. Fast, balanced quality. On `flow.google.com` Flow now offers Nano Banana 2.1 (wire `BELUGA`) in its place, and `nano2` selects it (#958). The `2.1` spellings select the same tier (#1038); a labs request for that tier carries `NARWHAL` (last seen there as Nano Banana 2). |
 | `nano2-lite` | Nano Banana 2 Lite (`HARBOR_SEAL`) | Lightweight Nano Banana 2 variant. Its i2i reference cap is a provisional 3 and its daily quota is unmeasured (#787). |
-| `nano3` (also `nano-3`) | Nano Banana 3 (`BELUGA_THINKING_MED`) | Higher-resolution Nano Banana 3 variant (`paper_volcano`, #1922). Accepts up to 14 reference images (`gflow` refuses more pre-submit; Flow's composer silently drops a 15th on `ogiZ0b`); Flow's menu exposes `1K`/`2K` and thinking levels (a direct `ogiZ0b` run sends no resolution, and its output size is not measured). |
+| `nano3` (also `nano-3`) | Nano Banana 3 (`BELUGA_THINKING_MED`) | Higher-resolution Nano Banana 3 variant (`paper_volcano`, #1922). Accepts up to 14 reference images (`gflow` refuses more pre-submit; Flow's composer silently drops a 15th on `ogiZ0b`); Flow's menu exposes `1K`/`2K` and thinking levels (a direct `ogiZ0b` run sends no resolution parameter, and explicit `--resolution` always routes to Flow's UI; measured and contributor-reported direct output sizes are listed in [DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)). |
 
 **Image resolution (`--resolution 1k|2k`, #1985).** Nano Banana 3's settings pane has a `1k` / `2k`
 radio; `--resolution` (on `image t2i` and `image i2i`; MCP `resolution` on `gflow_generate_image`)
@@ -1016,13 +1134,18 @@ is as useful as `2k`. gflow supports the flag with `nano3` only: the Nano Banana
 `nano2-lite` panes did not. Any other model is refused before a browser
 opens (exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over MCP), and a pane that
 renders no such row (an account without it) fails before submit with exit 11, `charged: no`, naming
-the groups it showed. The request always takes Flow's UI: whether a direct `Z9cAtf` request accepts the
-field was **not measured** (the UI sends it as entry slot 17, `2` for 2K and `1` for 1K; a direct body
-carrying it needs an account where Flow accepts a Nano Banana 3 submit to test). Not measured either: the
-size of a 2K result (on the measured account Flow refused the spike's submits at both resolutions with
-the error string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`; the spike could not tell
-which limit or entitlement produced it). `--resolution` is single-prompt
-only. The legacy `labs.google` arm and the agent-only composer refuse it (gflow does not drive a
+the groups it showed. An explicit resolution uses Flow's UI. The UI sends the choice in
+`Z9cAtf` entry slot 17 (`2` for 2K and `1` for 1K). Acceptance over direct HTTP is unmeasured.
+
+On 29 December 2026, a square Nano Banana 3 image made with `gflow image t2i`,
+`--aspect 1:1` and `--resolution 1k` was a 1024×1024 JPEG. On the same account,
+the MCP tool `gflow_generate_image` with
+`model="nano3"`, `aspect="1:1"` and `resolution="2k"` delivered a 2048×2048 JPEG.
+Each request produced one native image without an upscale. The Veo credit balance
+stayed unchanged. Image quotas still apply, and other aspect ratios have different dimensions.
+
+`--resolution` accepts a single prompt. The legacy `labs.google` arm and the agent-only
+composer refuse it (gflow does not drive a
 resolution control there), the experimental `evaluate_fetch`, `bearer` and `sapisidhash` transports
 refuse it before submit (exit 11, `charged: no`; their request carries no resolution), and because the request always takes the UI, a Flow media UUID from outside the
 `--project` (which only direct HTTP can send) exits 36 with it.
@@ -1140,6 +1263,7 @@ Options:
   -n, --count INTEGER       How many images to generate (1-4).  [default: 1]
   --out PATH                Output directory (same semantics as t2i).
   --out-file PATH           Explicit destination file path (same semantics as t2i).
+  --collection ID_OR_PATH   Flow collection for the images (same as t2i).
   --project ID              Generate in this EXISTING Flow project (skip scratch).
   --reference-entity ID     Flow CHARACTER entity id to reference (repeatable;
                             must live in --project). Counts toward the ref cap.
@@ -1504,11 +1628,10 @@ Options:
   --project ID          Generate in this EXISTING Flow project instead of a
                         scratch project (see "Sharing one project across calls").
   --ui-mode [auto|classic|agentic]
-                        Which Flow UI arm to require (#299). Video only has a
-                        classic driver: classic/auto verify the classic editor
-                        pre-submit and abort with exit 28 ($0 spent) if it is
-                        unreachable; agentic is rejected (exit 2) — not yet
-                        supported for video. Also on `video i2v`.
+                        Auto and classic allow direct HTTP. The labs.google
+                        UI requires the classic editor (exit 28 if unavailable).
+                        UI recovery on flow.google.com can leave Agent off.
+                        The CLI rejects agentic (exit 2). Also on video i2v.
   --browser-visibility [auto|headless|headed]
                             Browser window policy for this command; overrides
                             GFLOW_CLI_BROWSER_VISIBILITY. auto (default) runs a
@@ -1524,7 +1647,8 @@ Options:
 > and the run then routes exactly as if you had passed it. `i2v` runs there too — from local
 > `--initial-frame` / `--end-frame` files **or** image UUIDs the local catalog
 > records in the same `--project` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542),
-> caption optional since #2280;
+> caption optional since #2280; an image inside a collection must first be moved out with
+> `gflow collection move`;
 > see [`gflow video i2v`](#gflow-video-i2v)) — as does
 > `r2v` from local `--ref` files (see [`gflow video r2v`](#gflow-video-r2v)). A frame
 > given by a cross-project UUID or `@Name`, and video character references outside `r2v`,
@@ -1533,20 +1657,22 @@ Options:
 > account, and on images a character can be tagged with `@Name` or `--reference-entity`
 > (see [REFERENCE_STRATEGIES § flow.google.com](REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
 > local catalog records that image in the same `--project`
-> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is refused
-> on the UI path with exit 36. It can be sent over direct HTTP with the stand-in caption `image`,
-> as the only reference: with `nano2` at one of the five classic measured aspects, or with
-> `nano2-lite` or `nano3` at 9:16, count 1 and no `--resolution`
+> ([#995](https://github.com/ffroliva/gflow-cli/issues/995); with `nano3` at count 1, 1 or 2
+> distinct captioned in-project UUIDs also route over direct HTTP across the five classic measured
+> aspects); one with no stored caption is refused
+> on the UI path with exit 36. An uncaptioned in-project UUID can be sent over direct HTTP with
+> the stand-in caption `image`, as the only reference: with `nano2` at one of the five classic
+> measured aspects (count 1–4), or with `nano2-lite` or `nano3` at `9:16`, count 1
 > ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)), and only
-> when the request can go direct (no `--thinking-level`, no `--ui-mode agentic`; see
+> when the request can go direct (no `--thinking-level`, no explicit `--resolution`, no `--ui-mode agentic`; see
 > [DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)). A dropdown ratio cannot go direct, so it is refused too (exit 36). Image UUIDs from another project, or ones
-> gflow never catalogued, are sent by media id over direct HTTP
-> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): one reference with the default
-> `nano2` model at one of the five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), or up
-> to 4 captioned references at `9:16` and count 1; 2 to 5 captioned references with `nano3` at `3:4`
-> and count 1; one with `nano2-lite` or `nano3`
-> only at `9:16` and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922)), and never with
-> `--thinking-level`, which sends the request to Flow's page, where such a reference is refused; an id Flow does not
+> gflow never catalogued, are sent by media id over direct HTTP only
+> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): with `nano2`, 1 reference at one of
+> the five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`; count 1–4) or 2 to 4
+> distinct captioned references at `9:16` and count 1; with `nano3`, 1 reference at `9:16` or 2 to 5
+> distinct captioned references at `3:4` (count 1); with `nano2-lite`, 1 reference at `9:16` and
+> count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906), [#1922](https://github.com/ffroliva/gflow-cli/issues/1922), [#2142](https://github.com/ffroliva/gflow-cli/pull/2142)), and never with
+> `--thinking-level` or `--resolution` (`nano3` only, [#1985](https://github.com/ffroliva/gflow-cli/issues/1985)), which send the request to Flow's page, where such a reference is refused; an id Flow does not
 > find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and
 > instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
 > `labs.google` switches it off — see [CONFIGURATION § GFLOW_CLI_FLOW_HOST](CONFIGURATION.md#gflow_cli_flow_host).
@@ -2855,7 +2981,7 @@ Exit codes: `0` success (including `not_found_on_flow` with `--check`), `7` unre
 
 ## `gflow media trash` and `gflow media restore`
 
-Move generated media items (images, videos) to Flow's Trash or restore them back to the project ([#1363](https://github.com/ffroliva/gflow-cli/issues/1363)).
+Move generated media items (images, videos) and uploaded images to Flow's Trash or restore them back to the project ([#1363](https://github.com/ffroliva/gflow-cli/issues/1363)).
 
 Flow provides a restorable Trash: moving an item to Trash removes it from Flow project views and collections without permanently destroying it. Trashing and restoring are **credit-free** (0 credits) and execute directly over the wire using batchexecute RPC `pGCYOe`. When the direct read is off or unavailable, the same RPC is sent from a flow.google.com page in a headless browser under the default `auto` visibility; `GFLOW_CLI_BROWSER_VISIBILITY=headed` shows it ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The `--json` result reports `route` (`direct` or `ui`) and `visibility` (`null` on the direct route).
 
@@ -2874,8 +3000,8 @@ Options:
 ```
 
 - Accepts a Flow media UUID (`flow_media_id`), local catalog asset ID, or workflow UUID.
-- An image is trashed by the id Flow's Trash takes for it, its workflow id, while the output and the restore hint keep the media id gflow reports for it ([#1451](https://github.com/ffroliva/gflow-cli/issues/1451)). A video is trashed by its media id. An image cataloged without a workflow id (an uploaded image, for example) is still sent by its media id, which Flow may refuse with `code=5`; if you know the image's workflow id, pass it with `--project`, since an id the catalog does not know is sent as given.
-- When `--project` is passed, the project comes from the option; the ID is still looked up in the local catalog under the profile, so a cataloged image is sent by its workflow id. An ID the catalog does not know is sent as given. An ID that matches several cataloged items under the profile resolves to the one in that project; if that still leaves more than one, the command refuses with exit 16 before anything is sent.
+- An image is trashed by the id Flow's Trash takes for it, its workflow id, while the output and the restore hint keep the media id gflow reports for it ([#1451](https://github.com/ffroliva/gflow-cli/issues/1451)). A video is trashed by its media id. The catalog has no workflow id for an uploaded image, so gflow reads it from Flow's project listing first. Flow takes a few seconds to list a new upload; gflow waits up to about 45 s, then stops with exit 11 and sends nothing; run the command again in a minute.
+- When `--project` is passed, the project comes from the option; the ID is still looked up in the local catalog under the profile, so a cataloged image is sent by its workflow id. An ID the catalog does not know is looked up in the project's listing, and sent as given if it is not there. An ID that matches several cataloged items under the profile resolves to the one in that project; if that still leaves more than one, the command refuses with exit 16 before anything is sent.
 - Resolves the Flow project ID from the local catalog when `--project` is omitted.
 - If the identifier matches assets across multiple profiles and `--profile` is unset, raises exit 16 (`DataStoreError`) requesting `--profile`.
 - In interactive environments, prompts `Move <kind> <id> in project <project_id> (profile: <profile>) to Flow's Trash? [y/N]: ` unless `--yes` (`-y`) is supplied.
@@ -2899,6 +3025,43 @@ Options:
 - Clears the `metadata.archived` flag via `pGCYOe`.
 
 Exit codes: `0` success, `2` confirmation missing in non-interactive shell or usage error, `16` ambiguous asset across profiles or catalog record missing.
+
+**Local folders follow collections.**
+
+Images generated with `--collection "World/Props"` (CLI or MCP) are saved in
+`<output dir>/World/Props/`. `collection move` and `collection rename` move those files with their
+collection and update the catalog.
+
+- Only files gflow put in a collection folder are moved. Files saved with `--out` or an output
+  file stay where you asked for them.
+- Folder names are made safe for the file system (`..`, separators, reserved Windows names), nothing
+  is written outside the output directory, and no file is overwritten (`name_2.png`).
+- When sibling collections would share a folder (`What?` and `What*`, or `Props` and `props`), the
+  others get a short id suffix (`What_~3f2a`). Files already saved stay until their next move or
+  rename.
+- A note is printed (and returned in `local_files.notes`) when a folder name differs from the
+  collection title. Pass the Flow title to `--collection`, not the folder name.
+- Folders are shared by projects that use the same collection names.
+- If Flow succeeds and the local move fails, the file is kept and the command says where it is
+  (`local_files.errors` in `--json`).
+
+**Out of sync: gone from Flow, still local.**
+
+When an item is deleted in Flow, its local file is kept and flagged **out of sync**; gflow never
+deletes it. `collection delete` and `media trash` flag at once (`media restore` clears the flag).
+Deletions made in the browser are noticed only when gflow reads the project again:
+`collection list` and `data sync`. A failed read flags nothing. An empty listing flags nothing, a
+partial one flags only items it names as trashed, and a file saved in the last 10 minutes is not
+flagged for being absent. Only generated images and videos and uploaded images are: Flow's list
+can leave out a character image, and edited or extended clips are not measured. `data sync` visits projects with nameless assets first, then projects
+with downloads (newest first), and counts those `--max-projects` left out
+(`downloaded_projects_unchecked` in `--json`). `--limit` caps them too. With `--since`, a project
+is checked only if it has nameless assets in that range, not merely because it has downloads.
+
+The flag shows in `collection list`, `data list images`, `data list videos` and `data media`, and in
+the MCP tools `gflow_list_collections` and `gflow_show_media`. To put a flagged image back, upload
+it: `gflow image upload <file> --project <id> --collection <path>` (MCP `gflow_upload_image`).
+A successful upload clears the flag. Videos cannot be uploaded this way.
 
 ## `gflow data sync`
 
@@ -2994,9 +3157,9 @@ Options:
   --project ID          Limit the sweep to specific Flow project id(s); on
                         flow.google.com, also the projects whose titles are
                         written. Repeatable.
-  --limit N             Visit at most N nameless projects (newest first).
-                        On flow.google.com it bounds the caption sweep, not
-                        the title sync.
+  --limit N             Visit at most N projects: nameless ones first,
+                        then downloaded ones. On flow.google.com it bounds
+                        the caption sweep, not the title sync.
   --since DATETIME      Only consider rows created at/after this time
                         (e.g. 2026-08-01 or 2026-08-01T12:00:00). On
                         flow.google.com it scopes the caption sweep, not
@@ -3245,11 +3408,14 @@ error (exit 2).
 | Verdict | Meaning | Severity |
 |---|---|---|
 | `classic` | The classic composer, ready to drive | `pass` |
-| `direct_command` | Flow's agent-centric composer ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)): direct generation runs through its `/` command menu, and stops with exit 11 before any click unless `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` accepts its unmeasured credit cost | `info` |
+| `direct_command` | The UI uses Flow's `/` menu ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)). Generation through this menu stops with exit 11 unless `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` accepts its unmeasured credit cost | `info` |
 | `agent_mode` | Flow's Agent switch is on; a run that needs the classic composer switches it off first | `info` |
 | `agent_panel` | The agent panel is open; a run that needs the classic composer closes it and switches agent mode off first | `info` |
 | `agent_only` | The agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)): text-to-image and text-to-video only | `info` |
 | `unknown` | None of the above rendered (a slow load, a landing page, or changed selectors) | `warn` (exit `33`) |
+
+If a generation switches Agent off to reach the classic editor, the switch stays off.
+See [UI mode and the Agent switch](CONFIGURATION.md#gflow_cli_ui_mode).
 
 The MCP twin is the read-only tool `gflow_doctor_composer(project, profile)`
 ([MCP](MCP.md)), which returns the same verdict.
@@ -3308,6 +3474,47 @@ gflow logs clean --file run.log --yes       # remove the values, keep the rest; 
   <https://myaccount.google.com/device-activity> or change the Google password, then run `gflow auth login`.
 
 Exit code `0` when nothing is left, `33` when values or unreadable files remain.
+
+## `gflow setup`
+
+Run `gflow setup` after `uv tool install gflow-cli`, or rerun it to connect an
+assistant later. Leave sign-in and assistant selection blank to skip both.
+You can also run `gflow auth login --browser chrome` separately with a display.
+The wizard spends no credits, accepts no upload terms and generates no media.
+
+For a computer without uv, look for **INSTALL.md** in the assets of a
+[stable release](https://github.com/ffroliva/gflow-cli/releases/latest).
+Review the script for your platform before copying the matching command.
+If the asset is absent, use the [manual uv installation](https://docs.astral.sh/uv/getting-started/installation/).
+The command downloads a versioned script, checks its SHA-256 digest and runs it
+with terminal input available. The digest identifies the script from that release.
+You still trust the release publisher, uv, PyPI and the installed packages.
+The script installs the current stable package, which can be newer than the script.
+
+The installer uses a temporary working directory so a project's local `.env`
+does not configure first sign-in. Running `gflow setup` yourself uses the normal
+configuration for your current directory. Follow any PATH instructions printed
+by the installer. If a download or checksum fails, check your connection, proxy
+and release version before retrying. Keep verification enabled.
+
+The wizard lists detected assistants. Enter comma-separated numbers, review
+the selection and confirm it. Each selection uses [MCP setup](MCP.md) for
+that client. Existing server entries are preserved. Restart changed clients.
+The registered server can expose paid tools. If you need a credit-free server,
+skip this step and configure `gflow mcp run --no-spend` manually.
+
+For unattended installation, run the verified file with
+`bash install.sh --non-interactive` or `.\install.ps1 -NonInteractive`.
+For an installed CLI use `gflow setup --non-interactive`. CI and redirected
+input or output also suppress prompts. Setup then runs only `gflow doctor`,
+which can make read-only requests using an existing profile.
+
+Exit 33 means diagnostics found something to inspect. The package can be
+installed successfully even when a profile or Playwright Chromium is missing.
+Exit 11 indicates a configuration or bootstrap failure. Resolve a conflicting
+install with its original package manager. Use `gflow update` for upgrades.
+To uninstall a uv tool use `uv tool uninstall gflow-cli`. Profiles, assistant
+configuration and generated files are separate from the tool installation.
 
 ## `gflow update`
 
@@ -3871,11 +4078,12 @@ that row's position in `prompts` (0-based).
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
   picker. Its child references it over direct HTTP with the stand-in caption
   `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)): with `nano2` at one of the
-  five measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`), and with `nano2-lite`
-  or `nano3` at `9:16`, count 1 ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)).
-  Any other shape, including a dropdown ratio such as `4:5`, is refused (exit 36). Direct is its only route, so when direct
-  HTTP cannot start (for example a configured proxy) the row stops with
-  exit 11 naming the cause.
+  five classic measured aspects (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`; count 1–4), or with
+  `nano2-lite` or `nano3` at `9:16`, count 1 ([#2111](https://github.com/ffroliva/gflow-cli/issues/2111)).
+  With an uncaptioned parent, a `nano3` child at another aspect or a request for a
+  dropdown ratio such as `4:5` fails before submission (exit 36). An uncaptioned
+  reference needs direct HTTP. If that route cannot start, for example because
+  of a proxy, the row stops with exit 11 and names the cause.
 - **Measured on flow.google.com** (2026-10-01). An account served labs takes a different
   driver, which references the image by its media id; that arm has not been observed.
 
@@ -4084,7 +4292,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `27` | `MediaUploadRejectedError` | An upload of a local file failed: Flow refused the file (`uploadImage` 4xx, issue #287), or on flow.google.com the reply was lost, carried no id gflow can bind, or nothing left the page (#1914) | Follow `next_action`: `fix_input` — re-encode the image (`ffmpeg -q:v 2 -map_metadata -1`) or reference the asset by its media UUID; `reconcile` — look in the project for the `upload="<name>"` the message gives (a copy there is not in the local catalog, so re-running is the simple path); `fix_input` with a dialog named as already open — close it by hand; `retry` — re-run; `retry_after` — wait out Flow's upload quota or rate limit; `none` — a dialog other than Flow's consent element held the upload: read it in Flow and act on it |
 | `46` | `UploadConsentRequiredError` | The upload met Flow's one-time upload-rights confirmation (#1496) | Ask the account owner: for video, `gflow auth accept-upload-terms --profile NAME` in a terminal; for an image, accept it once in Flow |
 | `47` | `ModelQuotaReachedError` | Flow refused a generation because its model quota pool is used up (#1999) | Follow the error's `charged` and `next_action`: after a later chain link or an accepted submit, check the completed work first. Otherwise wait for the relevant reset. Nano Banana 2.1 and 2 Lite share one pool; Nano Banana 3 has separate 1K and 2K pools. This can also affect video submits, `image layers`, `image svg`, and character creation |
-| `28` | `UiModeUnavailableError` | The Flow UI arm this command required (`--ui-mode`/`GFLOW_CLI_UI_MODE`; `-i` forces agentic for images; **labs video always requires classic** — no agentic labs video driver exists; an agent-only `flow.google.com` composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) is routed before this policy and never exits 28) couldn't be reached after a switch attempt; aborted before submitting — no credits spent (issue #299) | Retry (the cohort flaps per load); try another `--profile`; for images you can also relax `GFLOW_CLI_UI_MODE` — for video there is nothing to relax |
+| `28` | `UiModeUnavailableError` | The required UI was unavailable before submission. The labs video UI needs the classic editor. Image instructions need the agentic editor on labs.google. | Check the [mode setting](CONFIGURATION.md#gflow_cli_ui_mode) and the reported reason before retrying. |
 | `29` | `MentionIndexUnavailableError` | An `@mention` was present but the catalog source needed to resolve it (character entities or media assets) failed to load — distinct from an empty index, which is not an error. Also raised on a page served labs for an image character known only by name (#723), since that picker attaches by entity id | Check network connectivity (character source) or `GFLOW_CLI_DB_PATH` / filesystem permissions (media source), then retry. For the by-name character on labs, pass `--reference-entity <id>` |
 | `30` | `QueueSchemaError`    | A `gflow serve`/MCP worker-queue task payload has an unrecognized `schema_version` or fails validation against the typed request DTOs | Usually means gflow-cli was downgraded after a newer version enqueued the task, or the payload was hand-edited; re-enqueue with a compatible version |
 | `31` | `FlowAppError`        | Flow did not serve the page gflow asked for. Two shapes: its error-boundary page rendered instead of the editor (a transient client-side crash), or it redirected to `flow.google.com/about` instead of the project ([#756](https://github.com/ffroliva/gflow-cli/issues/756)) | Crash: retry shortly; if it persists, Flow itself is degraded. `/about`: run `gflow auth login --profile <name>` and finish Google's "Confirm it's you" if it asks; then open the project in a browser on that host and confirm this account can reach it. A retry is **measured** not to help — 5/5 consecutive attempts during a live occurrence landed on `/about` again ([2026-09-11](superpowers/spikes/2026-09-11-about-redirect-is-stable-for-an-account.md); the [2026-09-10 run](superpowers/spikes/2026-09-10-about-redirect-stability.md) got 0/5 only because the redirect had stopped reproducing) — so gflow does not flag it retryable. One cause is measured since: Google wanted the account to "Confirm it's you" while its cookies were healthy ([2026-09-23](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-23-about-cta-leads-to-google-reauth.md)); `gflow auth login` waits on that check ([#902](https://github.com/ffroliva/gflow-cli/issues/902)) |
@@ -4293,9 +4501,10 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
   - the project's enabled instruction cards, for agentic image generation;
   - a clip that was changed in place under the same media id, and the last clip of the scene for
     `video extend`.
-- **`--ui-mode` counts only for images, and only when it is `agentic`:** that UI can send Flow a
-  reworded prompt that names no model. `-i` and `GFLOW_CLI_UI_MODE=agentic` select the same UI
-  (the text given to `-i` counts too), so compute the key with the settings the generation runs with.
+- **Image request keys** distinguish requests for the agentic UI because that driver can
+  reword a prompt and omit the model. For Flow images, `-i` and `GFLOW_CLI_UI_MODE=agentic`
+  both set the key's agentic flag. The instruction text also counts. Compute the key with
+  the same settings you use for generation.
 - **Files count by content**, so a renamed copy keeps the key and a retouched file changes it. A
   prompt always counts as text; one that is only the name of an existing image is refused, as the
   generation command refuses it.
@@ -4303,7 +4512,7 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
   differ, and so do a bare `video t2v`, where Flow picks the model, and one that names that model.
 - **A key may change between gflow versions.** Compare keys made by the same version.
 - **It is not an idempotency token.** Flow never sees the key, and submitting twice generates
-  and charges twice, every segment of a `video extend` included ([`idempotent_submit` is `no`](CAPABILITIES.md)). After an unclear outcome
+  and charges twice, every segment of a `video extend` included ([the CLI has no idempotent submit](CAPABILITIES.md)). After an unclear outcome
   (`charged: maybe`, `next_action: reconcile`), check Flow before you retry.
 
 From Python: `gflow_cli.canonical.canonicalize_argv(argv)` returns the same `path`, `params` and

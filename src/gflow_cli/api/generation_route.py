@@ -53,6 +53,7 @@ __all__ = [
     "direct_upscale_allowed",
     "choose_video_route",
     "direct_can_serve",
+    "missing_caption",
     "multi_ref_limit",
     "is_bare_t2v",
     "plan_visibility",
@@ -124,8 +125,9 @@ DIRECT_UPSCALE_SCALES = frozenset({"4k", "1080p", "720p", "270p"})
 #: measured (spike 2026-12-08); 4K and 8K (Ultra only; 8K is offered for Nano Banana 3 images)
 #: were each measured once on 2026-12-09 on a contributor's Ultra account, at 0 credits.
 DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k", "8k"})
-#: Several image references in one direct ``ogiZ0b``, per model: the one measured aspect and
-#: the most references, count 1 only. nano2: 2, 3 and 4 (#1906). nano3: 2, 4 and 5 (#2142).
+#: Several image references in one direct ``ogiZ0b``, per model: the measured aspects and
+#: the most references, count 1 only. nano2: 2, 3 and 4 at 9:16 (#1906). nano3: 2 to 5 at
+#: 3:4 (#2142); two captioned in-project refs also work at the other classic aspects.
 _MULTI_REF_SHAPES = {
     ImageModel.NARWHAL: (ImageAspect.PORTRAIT, 4),
     ImageModel.BELUGA_THINKING_MED: (ImageAspect.PORTRAIT_THREE_FOUR, 5),
@@ -149,15 +151,17 @@ def direct_can_serve(request: GenerateImageRequest) -> bool:
     count 1-4, with one reference (an in-project image, captioned or not, or any
     image outside the project, #933/#1906) or one named character (count 1-4), or
     several distinct ones (:func:`multi_ref_limit`).
-    HARBOR_SEAL, GEM_PIX_2, and BELUGA_THINKING_MED: portrait, count 1, with at
-    most one reference, from another project or uncaptioned (#1906, #1922, #2111).
-    BELUGA_THINKING_MED also takes several references (:func:`multi_ref_limit`, #2142).
+    BELUGA_THINKING_MED (Nano Banana 3) accepts count 1 at all five classic aspects
+    with zero, one or two distinct captioned in-project references. It also accepts
+    any single reference at 9:16 and 2 to 5 distinct captioned references at 3:4 (#2142).
+    HARBOR_SEAL and GEM_PIX_2: portrait, count 1, with at most one reference
+    (#1906, #1922, #2111, #2332); with GEM_PIX_2 it is from another project or
+    uncaptioned.
     """
     return (
         request.model in IMAGE_WIRE_MODELS
         and request.aspect in MEASURED_DIRECT_ASPECTS
         and _model_shape_measured(request)
-        and _references_measured(request)
         and _characters_measured(request)
         and not request.ref_paths
         and not request.instructions
@@ -171,20 +175,30 @@ def direct_can_serve(request: GenerateImageRequest) -> bool:
 
 
 def _model_shape_measured(request: GenerateImageRequest) -> bool:
-    if request.model is ImageModel.NARWHAL:
-        return True
     if len(request.refs) > 1:
         return multi_ref_limit(request) is None
-    return (
-        request.aspect is ImageAspect.PORTRAIT
-        and request.count == 1
-        # One image from another project (#1906) or an uncaptioned one of this project
-        # (measured with nano2-lite and nano3, #2111); a captioned one keeps the composer.
-        # nano-pro is unmeasured: the composer refuses that ref, so direct is its only route.
-        and not any(ref.in_project and ref.display_name for ref in request.refs)
-        and not request.reference_entities
-        and not request.reference_entity_names
+    if request.model is ImageModel.NARWHAL:
+        return True
+    if request.count != 1 or request.reference_entities or request.reference_entity_names:
+        return False
+    if request.aspect is not ImageAspect.PORTRAIT:
+        return (
+            request.model is ImageModel.BELUGA_THINKING_MED
+            and all(ref.in_project for ref in request.refs)
+            and not missing_caption(request)
+        )
+    # Direct HTTP can reference a foreign image by ID (#933), or use a stand-in for a
+    # missing caption (#1906). Only nano-pro keeps captioned in-project refs on the UI.
+    return request.model is not ImageModel.GEM_PIX_2 or not any(
+        ref.in_project and ref.display_name for ref in request.refs
     )
+
+
+def missing_caption(request: GenerateImageRequest) -> bool:
+    """Apply the same caption boundary to direct eligibility and composer fallback."""
+    if request.model is ImageModel.BELUGA_THINKING_MED:
+        return any(not (ref.display_name or "").strip() for ref in request.refs)
+    return any(not ref.display_name for ref in request.refs)
 
 
 def multi_ref_limit(request: GenerateImageRequest) -> str | None:
@@ -202,9 +216,8 @@ def multi_ref_limit(request: GenerateImageRequest) -> str | None:
         return f"more than {most} image references"
     if request.count != 1:
         return "several image references with a count above 1"
-    if request.aspect is not aspect:
-        asked, measured = ASPECT_TO_CLI[request.aspect], ASPECT_TO_CLI[aspect]
-        return f"several image references at {asked} ({measured} only)"
+    if reason := _multi_ref_aspect_limit(request, aspect):
+        return reason
     if len({ref.name.lower() for ref in refs}) != len(refs):
         return "the same image reference twice"
     if not all(ref.display_name for ref in request.refs):
@@ -213,15 +226,22 @@ def multi_ref_limit(request: GenerateImageRequest) -> str | None:
     return None
 
 
-def _references_measured(request: GenerateImageRequest) -> bool:
-    if multi_ref_limit(request) is not None:
-        return False
-    # Flow's ogiZ0b references an image of another project, or one gflow never catalogued,
-    # by its media id alone (#933); the UI picker cannot. An uncaptioned in-project one gets
-    # the stand-in chip caption, whether or not its downloaded file is kept (#1906): the UI
-    # refuses it. A captioned in-project one holding its local file goes through the upload
-    # rules (#772).
-    return not any(r.in_project and r.local_path and r.display_name for r in request.refs)
+def _multi_ref_aspect_limit(request: GenerateImageRequest, measured: ImageAspect) -> str | None:
+    if request.aspect is measured:
+        return None
+    refs = request.refs
+    if (
+        request.model is not ImageModel.BELUGA_THINKING_MED
+        or len(refs) != 2
+        or request.aspect not in MEASURED_DIRECT_ASPECTS
+    ):
+        asked, supported = ASPECT_TO_CLI[request.aspect], ASPECT_TO_CLI[measured]
+        return f"several image references at {asked} ({supported} only)"
+    if not all(ref.in_project for ref in refs):
+        return "two image references that are not both in this project"
+    if missing_caption(request):
+        return "two image references with a blank caption"
+    return None
 
 
 def _characters_measured(request: GenerateImageRequest) -> bool:

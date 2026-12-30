@@ -74,7 +74,7 @@ gflow credits user [--profile NAME] [--refresh] [--json]
 gflow credits list [--refresh] [--json]                   # all saved profiles; --refresh renews signed-out sessions
 
 # What this gflow can drive (no call to Flow; yes/no/partial/unknown per key, notes on partial).
-# cancel.server and idempotent_submit are "no": a submitted generation runs and may still be charged.
+# cancel.server is "no": a submitted generation runs and may still be charged. idempotent_submit is "partial": MCP only (idempotency_key).
 # MCP twin: resources capabilities://self and capabilities://self/{profile} (same document; generation is "no" on a no-spend server). Keys: docs/CAPABILITIES.md
 gflow capabilities [--profile NAME] [--json]
 
@@ -95,10 +95,12 @@ gflow download MEDIA_ID --out DIR                         # gflow data download 
 gflow generations purge --dry-run                          # preview gflow data prune
 
 # Image generation (Imagen / Nano Banana)
-gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
+gflow setup [--non-interactive]                           # guided sign-in and MCP client setup; --non-interactive = diagnostics only
+gflow collection list|create|move|rename|delete ... --project ID [--json]  # Flow folders, 0 credits; name one by UUID or full path; delete needs --yes; local files follow
+gflow image upload <path> [--project ID] [--collection ID_OR_PATH] [--json]  # → media id (both Flow hosts)
 gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano3}] \
                             [--aspect {9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5}] \
-                            [-n 1..4] [--out DIR] [--resolution {1k|2k}]   # resolution: nano3 only, UI route, #1985
+                            [-n 1..4] [--out DIR] [--collection ID_OR_PATH] [--resolution {1k|2k}]   # resolution: nano3 only, UI route, #1985
 gflow image i2i "<prompt>" --ref PATH_OR_UUID [--ref ...] [...same as t2i]
 # --provider gemini (t2i, i2i and generate only; default flow): Google's paid Gemini API, billed to
 # GFLOW_CLI_GEMINI_MEDIA_API_KEY, not Flow credits; ask before using it. One prompt, no Flow-only
@@ -115,17 +117,21 @@ gflow run --config <batch.json> [--project ID]            # JSON image batch; a 
                                                           # --project (or "project" in the config) reuses an existing project
 gflow run --config <batch.json> --project ID --resume     # skip rows already on disk + in the catalog (#934)
 # For accounts Flow serves flow.google.com (#639), t2i, i2i, and upscale are ported (a project is
-# created when --project is omitted, #864): i2i accepts local --ref files, or a captioned
-# image UUID catalogued in the same --project (referenced in place, #995), and all 14
-# aspects (the five classic aspects are measured for direct HTTP; nine dropdown-only ratios use
-# Flow's UI, #1967). Images take a character by name (@Name, or --reference-entity with
-# --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs can only go by id over direct HTTP at measured
-# aspects (#933/#1906/#1922: up to 4 with nano2, captioned, 9:16 and count 1 when several;
-# 2 to 5 with nano3, captioned, 3:4 and count 1; or one with nano2-lite/nano3 at
-# 9:16 count 1; never with --thinking-level); other cross-project UUID shapes, an entity id without
-# a name, image batch, and characters on t2v/i2v are refused there
-# (exit 36); video r2v takes local --ref files and/or --reference-entity with
-# --reference-entity-name, and a character alone is enough (#723, #1213).
+# created when --project is omitted, #864): i2i accepts local --ref files (launching headed under
+# auto except one nano2 file in an existing project on an otherwise direct request, #1554),
+# or a captioned image UUID catalogued in the same --project
+# (referenced in place, #995; with nano3 at count 1, 1 or 2 distinct captioned same-project UUIDs
+# also route over direct HTTP across the five classic aspects), and all 14 aspects (the five
+# classic aspects are measured for direct HTTP; nine dropdown-only ratios use Flow's UI, #1967).
+# Images take a character by name (@Name, or --reference-entity with --reference-entity-name; #723).
+# Cross-project, uncatalogued, or uncaptioned --ref UUIDs can only go by id over direct HTTP at
+# measured shapes, never with --thinking-level or --resolution (#933/#1906/#1922/#2111/#2142:
+# nano2 1 ref across the five classic aspects at count 1-4 or 2-4 distinct captioned at 9:16
+# count 1; nano3 1 ref at 9:16 or 2-5 distinct captioned at 3:4, count 1; nano2-lite 1 ref at 9:16
+# count 1; uncaptioned in-project 1 ref only: nano2 five classic aspects count 1-4, nano3/nano2-lite
+# 9:16 count 1); other cross-project or uncaptioned UUID shapes, an entity id without a name, image
+# batch, and characters on t2v/i2v are refused there (exit 36); video r2v takes local --ref files
+# and/or --reference-entity with --reference-entity-name, and a character alone is enough (#723, #1213).
 # `gflow video extend` runs there one segment per call (accepts a Flow media UUID with
 # --project or a local video file with auto-created project, optional --duration 3..10,
 # up to 3 --ref images, and --max-credits pre-submit quote enforcement); -n > 1,
@@ -145,6 +151,7 @@ gflow video i2v --initial-frame <image|media-UUID> "<prompt>" [--end-frame <imag
 gflow video generate "<prompt>" [--initial-frame F | --ref IMG | --reference-entity ID] [...]  # bridge: none -> t2v, frame -> i2v, --ref or --reference-entity -> r2v; frame AND --ref = exit 2 (#1193); a video clip in --ref = exit 2, use video edit (#1540)
 gflow video edit <file|media-UUID> "<prompt>" [--ref IMG ...] [--model omni-1.2] [--aspect 9:16|16:9] [--resolution 360p|720p] [--count 1..4] [--max-credits N] [--project ID] [--json]  # flow.google.com V2V edit (jIps6), 0-5 --ref & --count 1-4 (local file only); MCP: gflow_edit_video
 gflow video upscale <mediaId> [--scale {4k|1080p|720p|270p}] [--project ID] [--out DIR] [--json]  # 4k = Ultra 2160p (spends credits), 1080p = Full HD, 720p = original, 270p = GIF; an explicit scale Flow does not list exits 22; no --scale = 1080p, else 720p, else the 270p GIF (never 4k)
+gflow video seam CLIP_A CLIP_B --overlap SECONDS [--max-score FLOAT] [--sample-fps FLOAT] [--json]  # local cut times, 0 credits, [chain] extra, MCP gflow_video_seam
 gflow video assemble <clip|catalog-id>... --out-file <path.mp4> [--music FILE] [--voiceover FILE] [--clip-volume 0..1] [--music-volume 0..1] [--voiceover-volume 0..1] [--duck|--no-duck]  # local, credit-free, needs gflow-cli[chain]; normalizes to first clip's size and frame rate
 gflow video transcribe <file|media-UUID> [--out-file FILE.srt] [--language CODE] [--json]  # configured Whisper-compatible endpoint; no Flow credits
 gflow video captions <file|media-UUID> [--srt FILE.srt] [--out-file FILE.mp4] [--position bottom|top|middle] [--margin PX] [--font-size PX] [--box-opacity 0..1] [--json]  # local PyAV/Pillow burn-in (gflow-cli[chain]); auto-transcribes when --srt omitted; no Flow credits
@@ -157,7 +164,7 @@ gflow video chain <manifest.jsonl> [--out-dir DIR] [--dry-run] \
                   # --out-file out/clip.mp4 writes link i to out/clip_<i>.mp4 (#1293)
 
 # Audio narration (no Flow account/browser/credits; text is sent to the selected provider)
-gflow voice tts "A clear voice speaks." --out-file voice.mp3 [--voice ID]                                      # Edge: MP3
+gflow voice tts "A clear voice speaks." --out-file voice.mp3 [--voice ID] [--timings]                          # Edge: MP3; --timings adds voice.mp3.words.json (Edge, ElevenLabs)
 gflow voice tts "A clear voice speaks." --out-file voice.wav --provider gemini [--voice ID]                    # Gemini: WAV
 gflow voice tts "A clear voice speaks." --out-file voice.mp3 --provider elevenlabs --voice ID --max-credits N  # ElevenLabs: MP3
 # Edge is keyless (`gflow-cli[tts]`); Gemini needs GFLOW_CLI_GEMINI_TTS_API_KEY; ElevenLabs needs ELEVENLABS_API_KEY and --max-credits.
@@ -212,9 +219,9 @@ gflow telemetry show
 # Read and change settings in the .env files gflow loads (credit-free; MCP twin: resource gflow://config, read-only)
 gflow config list [--show-origin] [--all] [--json]       # secrets masked; unknown GFLOW_* keys listed by name
 gflow config get KEY [--show-origin] [--json]           # exit 1, empty stdout when no value applies; --json: exit 0, state/value/effective (null)
-gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env, or ./.env with --local; a secret: omit VALUE or --stdin
+gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env by default. For secrets omit VALUE or use --stdin.
 gflow config unset KEY [--local]                        # also removes an unknown GFLOW_* key that list reports
-gflow config path [--local]
+gflow config path [--local]                             # --local targets the named file or ./.env for set, unset and path
 gflow --env-file PATH <command>                        # this file instead of ./.env (or GFLOW_CLI_ENV_FILE); missing -> exit 11
 # gflow serve reads local input files only from the output directory and GFLOW_CLI_MCP_INPUT_DIRS; any other path -> 400
 

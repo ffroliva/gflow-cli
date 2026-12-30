@@ -43,7 +43,7 @@ import re
 import textwrap
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import click
 
@@ -63,6 +63,11 @@ CLI_TO_MCP: dict[str, str] = {
     "character voices": "gflow_character_voices",
     "character show": "gflow_character_show",
     "character create": "gflow_character_create",
+    "collection list": "gflow_list_collections",
+    "collection create": "gflow_create_collection",
+    "collection move": "gflow_move_to_collection",
+    "collection rename": "gflow_rename_collection",
+    "collection delete": "gflow_delete_collection",
     "credits user": "gflow_get_credits",
     "credits list": "gflow_get_credits",
     "image t2i": "gflow_generate_image",
@@ -77,6 +82,7 @@ CLI_TO_MCP: dict[str, str] = {
     "video assemble": "gflow_video_assemble",  # local, credit-free media processing
     "video transcribe": "gflow_video_transcribe",
     "video captions": "gflow_video_captions",
+    "video seam": "gflow_video_seam",
     "models": "gflow_list_models",  # bare `gflow models` is `models list` (#1196)
     "models list": "gflow_list_models",
     "models show": "gflow_list_models",  # the catalog carries every model's show detail
@@ -107,6 +113,7 @@ CLI_TO_MCP: dict[str, str] = {
     "reconcile": "gflow_reconcile_task",
     "media trash": "gflow_media_trash",
     "media restore": "gflow_media_restore",
+    "image upload": "gflow_upload_image",
     "feedback": "gflow_feedback",  # draft only; neither surface can file the issue (#1803)
 }
 
@@ -160,6 +167,10 @@ _MCP_EXEMPT: dict[str, str] = {
     "mcp run": "the MCP server bootstrap itself",
     "mcp setup": "client-config generator for the MCP server itself",
     "serve": "HTTP/SSE service bootstrap",
+    "setup": (
+        "interactive onboarding of the operator's own machine: sign-in consent and assistant "
+        "config writes need a person at a terminal; unattended it only runs `gflow doctor`"
+    ),
     "update": (
         "self-update of the running install — the manager would replace the venv "
         "under a live `gflow mcp run` and write its output onto the JSON-RPC stdout "
@@ -208,12 +219,6 @@ _MCP_EXEMPT: dict[str, str] = {
         "a person runs it with that client closed"
     ),
     "image batch": "batch pipelines — not yet ported",
-    "image upload": (
-        "the MCP generate tools take a local reference path and upload it in place into the "
-        "generation's own project (#772 reuses a catalogued upload), which is the only "
-        "project where flow.google.com accepts the id; a standalone upload tool would add "
-        "a second door to the same maseQ write (#1200)"
-    ),
     "video chain": "chain pipeline — not yet ported",
     "movie template": (
         "writes a starter movie.toml locally; an MCP caller reads the manifest format at "
@@ -291,10 +296,16 @@ def test_a_free_twin_of_a_spending_leaf_is_a_spending_leaf_and_a_free_tool() -> 
 
 
 def test_the_composer_probe_has_its_twin(mcp_server: Any) -> None:
+    from gflow_cli.api.transports._mc_agent_mode import ComposerVerdict
+
     # `doctor` stays exempt as a whole; its opt-in browser probe is not (#1386).
     assert {"composer_project", "profile"} <= _leaf_params("doctor")
     tool = mcp_server._tool_manager._tools["gflow_doctor_composer"]
     assert {"project", "profile"} <= _tool_params(tool.fn)
+    option = next(p for p in _command("doctor").params if p.name == "composer_project")
+    assert isinstance(option, click.Option)
+    for help_text in (option.help, tool.description):
+        assert set(get_args(ComposerVerdict)) <= set(re.findall(r"\w+", help_text or ""))
 
 
 def test_no_leaf_is_both_mapped_and_exempt() -> None:

@@ -23,7 +23,7 @@ from gflow_cli.errors import (
     RateLimitError,
     TransportTimeoutError,
 )
-from gflow_cli.services.elevenlabs_refusal import out_of_credits, refusal_codes
+from gflow_cli.services.elevenlabs_refusal import PLAN_CODE, out_of_credits, refusal_codes
 from gflow_cli.services.sound_plan import Cost, Provenance, Sound
 from gflow_cli.services.speech_ports import GeneratedSound
 
@@ -136,12 +136,18 @@ def _check_status(response: httpx.Response) -> None:
             charged="no",
             remediation_hint="Check network proxies between this machine and api.elevenlabs.io.",
         )
+    hint = "Check the sound's prompt, seconds and influence."
+    if PLAN_CODE in codes:
+        hint = (
+            "The ElevenLabs plan does not allow this request: change the plan, "
+            "or use another sound source."
+        )
+    elif status in (401, 403):
+        hint = _KEY_HINT
     raise ConfigurationError(
         f"ElevenLabs refused the request (HTTP {status}{suffix}).",
         charged="no",
-        remediation_hint=_KEY_HINT
-        if status in (401, 403)
-        else "Check the sound's prompt, seconds and influence.",
+        remediation_hint=hint,
     )
 
 

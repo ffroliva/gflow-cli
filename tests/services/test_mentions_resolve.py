@@ -325,6 +325,16 @@ def test_unmatched_mention_becomes_a_character_by_its_first_word() -> None:
     assert res.de_tagged_prompt == "Sussy cocinando mientras mira una receta"
 
 
+def test_by_name_fallback_consumes_whitespace_before_the_name() -> None:
+    index = AssetIndex(characters_unavailable=True)
+    prompt = "@ Name rest"
+    res = resolve_mentions(
+        parse_mentions(prompt), index, path="image", model="nano2", prompt=prompt
+    )
+    assert [m.name for m in res.mentions] == ["Name"]
+    assert res.de_tagged_prompt == "Name rest"
+
+
 def test_a_repeated_by_name_character_is_attached_once() -> None:
     index = AssetIndex(characters_unavailable=True)
     prompt = "@Sussy y @sussy otra vez"
@@ -662,3 +672,78 @@ async def test_migrated_catalog_navigation_error_falls_back_for_images_only(
         )
     assert exit_code_for(error.value) == 29
     assert navigation.await_count == 2
+
+
+def test_resolve_mentions_guards_case_folding_length_expansion() -> None:
+    # "\u0130".lower() == "i\u0307" (len 1 -> len 2): preserve exact match and following text.
+    index = AssetIndex(
+        media_assets=[
+            {"media_id": "m_dotted", "display_name": "i\u0307"},
+            {"media_id": "m_plain", "display_name": "i"},
+        ]
+    )
+    prompt = "@\u0130 walks"
+    tokens = parse_mentions(prompt)
+    res = resolve_mentions(tokens, index, path="image", model="nano2", prompt=prompt)
+    assert [m.id for m in res.mentions] == ["m_dotted"]
+    assert res.de_tagged_prompt == "i\u0307 walks"
+
+
+def test_equal_unicode_spans_preserve_character_priority() -> None:
+    index = AssetIndex(
+        entities=[_character("e1", "İ", ("wf",))],
+        media_assets=[{"media_id": "m1", "display_name": "i\u0307"}],
+    )
+    prompt = "@İ walks"
+    tokens = parse_mentions(prompt)
+    res = resolve_mentions(tokens, index, path="image", model="nano2", prompt=prompt)
+    assert [(m.id, m.shadowed) for m in res.mentions] == [("e1", "m1")]
+    assert res.de_tagged_prompt == "İ walks"
+
+
+def test_equal_unicode_spans_are_ambiguous_for_two_characters() -> None:
+    index = AssetIndex(
+        entities=[_character("e1", "İ", ("wf",)), _character("e2", "i\u0307", ("wf",))]
+    )
+    prompt = "@İ walks"
+    with pytest.raises(ConfigurationError, match="Ambiguous mention.*e1, e2"):
+        resolve_mentions(parse_mentions(prompt), index, path="image", model="nano2", prompt=prompt)
+
+
+def test_longer_unicode_span_wins_even_when_catalog_names_have_equal_length() -> None:
+    index = AssetIndex(
+        entities=[_character("e1", "i\u0307i\u0307", ("wf",))],
+        media_assets=[{"media_id": "m1", "display_name": "İİ X"}],
+    )
+    prompt = "@İİ X walks"
+    tokens = parse_mentions(prompt)
+    res = resolve_mentions(tokens, index, path="image", model="nano2", prompt=prompt)
+    assert [m.id for m in res.mentions] == ["m1"]
+    assert res.de_tagged_prompt == "İİ X walks"
+
+
+def test_resolve_mentions_handles_greek_final_sigma() -> None:
+    # "ΟΣ".lower() == "ος" (final sigma) while "ΟΣΑ".lower() == "οσα" (medial sigma).
+    index = AssetIndex(
+        media_assets=[
+            {"media_id": "m_os", "display_name": "ος"},
+            {"media_id": "m_osa", "display_name": "οσα"},
+        ]
+    )
+    res_exact = resolve_mentions(
+        parse_mentions("@ΟΣ"), index, path="image", model="nano2", prompt="@ΟΣ"
+    )
+    assert [m.id for m in res_exact.mentions] == ["m_os"]
+    assert res_exact.de_tagged_prompt == "ος"
+
+    res_trailing = resolve_mentions(
+        parse_mentions("@ΟΣ walks"), index, path="image", model="nano2", prompt="@ΟΣ walks"
+    )
+    assert [m.id for m in res_trailing.mentions] == ["m_os"]
+    assert res_trailing.de_tagged_prompt == "ος walks"
+
+    res_medial = resolve_mentions(
+        parse_mentions("@ΟΣΑ walks"), index, path="image", model="nano2", prompt="@ΟΣΑ walks"
+    )
+    assert [m.id for m in res_medial.mentions] == ["m_osa"]
+    assert res_medial.de_tagged_prompt == "οσα walks"

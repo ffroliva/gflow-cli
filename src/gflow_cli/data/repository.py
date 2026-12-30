@@ -10,12 +10,16 @@ from gflow_cli.data._repo_assets import AssetsRepo
 from gflow_cli.data._repo_base import ProjectWork as ProjectWork
 from gflow_cli.data._repo_base import verified_local_path as verified_local_path
 from gflow_cli.data._repo_local_files import LocalFilesRepo
+from gflow_cli.data._repo_mirror import CatalogFile as CatalogFile
+from gflow_cli.data._repo_mirror import MirrorRepo
 from gflow_cli.data._repo_operations import OperationsRepo
 from gflow_cli.data._repo_projects import ProjectsRepo
 from gflow_cli.data._repo_scenes import ScenesChainsRepo
 
 
-class DataRepository(ProjectsRepo, AssetsRepo, OperationsRepo, ScenesChainsRepo, LocalFilesRepo):
+class DataRepository(
+    ProjectsRepo, AssetsRepo, OperationsRepo, ScenesChainsRepo, LocalFilesRepo, MirrorRepo
+):
     def __init__(self, store: DataStore) -> None:
         self._store = store
 

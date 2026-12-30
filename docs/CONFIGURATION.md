@@ -1,29 +1,48 @@
 # Configuration
 
-`gflow-cli` is configured via three layers, with a strict precedence order:
+## Shared configuration rules
+
+`gflow` and [`musectl`](https://github.com/ffroliva/musectl/blob/main/docs/CONFIGURATION.md)
+use environment variable names as keys. For the same key, the first source wins.
 
 ```text
-CLI flag (highest)  >  environment variable  >  .env file  >  built-in default (lowest)
+CLI flag > environment variable > local file > <home>/.env > default
 ```
 
-Every setting validates at startup via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/). Bad values fail loudly with the offending key + the rule it violated, never silently.
+The local file defaults to `./.env`. Set `GFLOW_CLI_ENV_FILE` (`MUSECTL_ENV_FILE`
+in `musectl`) to replace it. The flag `--env-file PATH` takes priority and works
+before or after the subcommand.
+
+For file-backed settings, `config set` and `config unset` target `<home>/.env`
+by default. Add `--local` for the local file. With an existing `job.env`,
+compare the write destination and the source of a value.
+
+```bash
+gflow --env-file job.env config path --local
+gflow config get GFLOW_CLI_MAX_CREDITS --show-origin --env-file job.env
+```
+
+Plain `config get KEY` prints the effective value or exits 1 with no output.
+With `--json`, a missing value gives `effective: null` and exit 0.
+`config set` validates input, rejects CR, LF, NUL and `${NAME}` references,
+and warns on stderr if a higher-priority source wins. Writes to `.env` files are atomic and owner-only.
 
 ## Changing settings with `gflow config`
 
-`gflow config` edits the two [`.env` files](#env-loading); see [USAGE § `gflow config`](USAGE.md#gflow-config-list--get--set--unset--path).
+See [file loading](#env-loading) and the [command reference](USAGE.md#gflow-config-list--get--set--unset--path).
 
 ```bash
-gflow config set GFLOW_CLI_MAX_CREDITS 50        # --local writes ./.env
-gflow config set GFLOW_CLI_LLM_API_KEY           # secret: hidden prompt or --stdin
+gflow config set GFLOW_CLI_MAX_CREDITS 50
+gflow config set GFLOW_CLI_LLM_API_KEY  # hidden prompt or --stdin
 ```
 
-- Precedence is unchanged; `set` validates and warns when a higher source overrides the value. Each `.env` it writes is owner-only. `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` go through `gflow auth use` and `gflow telemetry`.
-- `set` refuses *environment-only* keys: `GFLOW_CLI_ENV_FILE`, `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`, and deprecated keys.
-- `gflow doctor` flags an unknown `GFLOW_*` or `FLOW_CLI_*` key in a `.env` and a `GFLOW_CLI_HOME` line in `<home>/.env` (`env.unknown_keys`, exit `33`).
+- `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` use `gflow auth use` and `gflow telemetry`. Neither accepts `--local`.
+- `set` refuses deprecated keys and environment-only keys (`GFLOW_CLI_ENV_FILE`, `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`).
+- `gflow doctor` flags unknown `GFLOW_*` or `FLOW_CLI_*` keys and a home file that sets its own location (`env.unknown_keys`, exit 33).
 
 ## Reference
 
-Each variable in `.env.template` documented here.
+Settings in [`.env.template`](../.env.template).
 
 ### `GFLOW_CLI_HOME`
 
@@ -632,17 +651,36 @@ per-command `--proxy` flags (the setting covers one-off runs:
 
 ### `GFLOW_CLI_UI_MODE`
 
-**What:** Which Flow UI arm to use for generation. Flow serves a **classic** composer (hard crop/aspect controls) or an **agentic** chat cohort, server-assigned and flapping per page load ([#299](https://github.com/ffroliva/gflow-cli/issues/299)).
-**Values:**
-- `auto` (default) — no arm was asked for, so gflow **requires `classic`** ([#595](https://github.com/ffroliva/gflow-cli/issues/595)): classic is the arm that can satisfy a generation request, and it is recovered first, so this only aborts when the arm is genuinely pinned. Before v0.62.0 `auto` bound whatever rendered, which put an account in Flow's agentic cohort on a driver that cannot produce an image — failing mid-run as `image_mode_tab` selector drift or a `WireFormatError` about video bytes. Agentic is still reachable, but only by name (`--ui-mode agentic`) or by need (`-i`).
-- `classic` — require the classic composer (hard aspect controls). gflow switches to it, re-probes to verify, and if the arm is still agentic **aborts before submitting** with `UiModeUnavailableError` (**exit 28**) — no credits spent.
-- `agentic` — require the agentic chat surface (needed for `-i` agent instructions). gflow switches to it, verifies, and aborts (exit 28) if it can't be reached.
-**Default:** `auto`
-**How it works:** before each generation, gflow determines the required arm, clicks the classic↔agentic toggle as a **prerequisite**, **verifies** with a DOM re-probe, then binds — or fails fast. The required arm is also **inferred**: `-i` instructions are agentic-only, so they force `agentic` automatically (and `--ui-mode classic` + `-i` is a hard conflict, not a silent drop).
-**Why `classic`:** the agentic cohort treats aspect ratio as a soft prompt hint (portrait 9:16 can come back landscape). `classic` enforces it or fails fast instead of silently degrading.
-**Retry note:** the cohort flaps per load, so an exit-28 abort is **retryable** — a re-run often lands the wanted arm. A server experiment can pin the arm, in which case it's unreachable from the client (the abort still saves the credits).
-**Video commands:** `gflow video t2v`/`i2v` joined the policy in [#299](https://github.com/ffroliva/gflow-cli/issues/299) PR-A. The video pipeline only has a classic driver, so `auto` ≡ `classic` there: both verify the classic editor pre-submit and abort with exit 28 if it is unreachable. An env-sourced `agentic` **degrades to classic with a logged warning**; only an explicit agentic *request* errors — the `--ui-mode agentic` flag immediately at the CLI edge (exit 2), or the MCP `ui_mode="agentic"` param with a 400 envelope — because no agentic video driver exists yet. `video r2v` and `video chain` have no flag and follow the env-only path. This policy is the labs and classic-migrated one: an account whose `flow.google.com` project is served an **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) is routed to its driver before it, so supported `image t2i` / `video t2v` requests run there whatever this is set to.
-**Supersedes:** `GFLOW_CLI_PREFER_CLASSIC` and `GFLOW_CLI_FORCE_AGENT_UI` (below).
+Choose a UI mode for generation. A command's `--ui-mode` or the MCP tool's `ui_mode`
+takes precedence. The default is `auto`. This setting supersedes
+`GFLOW_CLI_PREFER_CLASSIC` and `GFLOW_CLI_FORCE_AGENT_UI`.
+
+**Direct HTTP.** Both `auto` and `classic` allow measured requests to go direct.
+The browser may still mint a token, but there is no editor to switch on that path.
+An effective `agentic` mode rules out direct image and video generation.
+
+**On labs.google**, the image UI requests the classic editor with its aspect controls
+under `auto` or `classic` ([#595](https://github.com/ffroliva/gflow-cli/issues/595)).
+Image instructions (`-i`) require the chat editor, so `auto` selects `agentic` for them.
+The CLI rejects `--ui-mode classic` combined with `-i`. The UI driver verifies the required
+editor and stops before submission with exit 28 if it cannot reach it.
+
+**Video.** `video t2v` and `video i2v` reject an explicit `--ui-mode agentic` with
+exit 2. The MCP video tool rejects `ui_mode="agentic"` with a 400 response, including
+for `r2v`. The labs video UI logs a warning and uses the classic editor when `agentic`
+comes from the environment. The CLI's `video r2v` and `video chain` have no mode flag.
+
+**On flow.google.com**, run `gflow doctor --composer PROJECT_ID` to see the composer
+for one page load. It clicks nothing on the project page. When the settings button is
+hidden, a generation that needs the classic editor can close the side panel and switch
+Agent off. Flow remembers that change. gflow does not restore the switch after the run
+([#2182](https://github.com/ffroliva/gflow-cli/issues/2182)).
+
+The `direct_command` composer uses the slash menu and requires its own
+[`GFLOW_CLI_AGENT_CENTRIC_COMPOSER` opt-in](#gflow_cli_agent_centric_composer).
+Without it, that UI path stops with exit 11. The separate `agent_only` composer
+supports text-to-image and text-to-video only
+([#799](https://github.com/ffroliva/gflow-cli/issues/799)).
 
 ### `GFLOW_CLI_FLOW_HOST`
 
@@ -656,7 +694,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 
 ### `GFLOW_CLI_WIRE_READS`
 
-**What:** Whether `gflow credits user`, `gflow credits list` and the MCP `gflow_get_credits` tool first read the balance **directly** from flow.google.com, with no browser ([#1229](https://github.com/ffroliva/gflow-cli/issues/1229)). `gflow media trash` and `gflow media restore` (and the MCP `gflow_media_trash` / `gflow_media_restore` tools) honour the same setting: with it off they send the request from a flow.google.com page in the browser instead. `gflow data sync --names` reads titles and captions only this way on its flow.google.com route (an explicit or observed flow.google.com host): with the setting off it refuses (exit 11) and changes nothing (#1799, #1815). The direct read takes the profile's saved cookies from its own cookie file, loads the app page once and asks for the balance once. If it fails (Flow does not accept the cookies, Chrome is open on the profile and holds the cookie file, a network error, an unexpected reply), gflow reads the balance in the profile's browser instead, as before. One exception: when Flow throttles the account (HTTP 429 or 503), the command reports that error (exit code as for any rate limit or network failure) rather than loading the page, because the page would send the same requests to the throttled account; further reads of that profile report it again, sending nothing, until the `Retry-After` window has passed (capped at 60 s; 60 s when Flow names none).
+**What:** Whether `gflow credits user`, `gflow credits list` and the MCP `gflow_get_credits` tool first read the balance **directly** from flow.google.com, with no browser ([#1229](https://github.com/ffroliva/gflow-cli/issues/1229)). `gflow media trash` and `gflow media restore` (and the MCP `gflow_media_trash` / `gflow_media_restore` tools) honour the same setting, and so do the `gflow collection` commands and their MCP twins, except for making a new folder ([`GFLOW_CLI_WIRE_WRITES`](#gflow_cli_wire_writes)): with it off they use a flow.google.com page in the browser instead. `gflow data sync --names` reads titles and captions only this way on its flow.google.com route (an explicit or observed flow.google.com host): with the setting off it refuses (exit 11) and changes nothing (#1799, #1815). The direct read takes the profile's saved cookies from its own cookie file, loads the app page once and asks for the balance once. If it fails (Flow does not accept the cookies, Chrome is open on the profile and holds the cookie file, a network error, an unexpected reply), gflow reads the balance in the profile's browser instead, as before. One exception: when Flow throttles the account (HTTP 429 or 503), the command reports that error (exit code as for any rate limit or network failure) rather than loading the page, because the page would send the same requests to the throttled account; further reads of that profile report it again, sending nothing, until the `Retry-After` window has passed (capped at 60 s; 60 s when Flow names none).
 **Values:** `1` / `true` — try the direct read first. `0` / `false` — use the browser (the title sync refuses instead).
 **Default:** `true` on Windows and Linux; `false` on macOS, where reading Chrome's cookies can raise a Keychain prompt.
 **Safety:** the direct read never writes to the profile's cookies, ignores any cookie Flow sends back, and follows no redirect. A profile Flow answers "signed out" (or HTTP 401) is suppressed for 5 minutes (300 s) in that process (a browser read succeeding does not change the saved cookies), or lifted earlier by a Flow-authenticated `--refresh` renewal (including `labs_stale` / `labs_unverified` for non-`/about` accounts) or, in a running MCP server, when `gflow_auth_status` reaches Flow and is accepted (`gflow doctor` runs in its own process, so it cannot lift the mark); other profiles are unaffected.
@@ -666,7 +704,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 
 ### `GFLOW_CLI_WIRE_WRITES`
 
-`1`: `project create` skips the browser; [fallbacks](USAGE.md#sharing-one-project-across-calls) (#1798). **Default:** `0`; macOS may prompt for Keychain. **MCP:** no effect; MCP keeps the browser path.
+`1`: `project create` skips the browser; [fallbacks](USAGE.md#sharing-one-project-across-calls) (#1798), and `gflow collection create` and `collection move --create-if-missing` make new folders directly. **Default:** `0`; macOS may prompt for Keychain. **MCP:** applies to `gflow_create_collection` and `gflow_move_to_collection`; project creation keeps the browser path.
 
 ### `GFLOW_CLI_AGENT_CENTRIC_COMPOSER`
 
@@ -774,11 +812,20 @@ For images, `--out DIR` writes flat as `<DIR>/<media_name>_<n>.png` — file pat
 
 ## .env loading
 
-`gflow-cli` loads **two** `.env` files via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/): `$GFLOW_CLI_HOME/.env` and either `--env-file PATH` / `GFLOW_CLI_ENV_FILE` or CWD `./.env`. Precedence: `CLI flag > env > named file (or ./.env) > <home>/.env > default`; canonical spellings beat aliases in either file. When set, `--env-file` / `GFLOW_CLI_ENV_FILE` replaces `./.env` (which is skipped), fails exit 11 if missing, a directory, unreadable, or non-UTF-8 (including `gflow config`), is targeted by `config set/unset/path --local`, and reports `origin: "env-file"` in `--show-origin --json`. Global options (`--env-file`, `--verbose`/`-v`) work before or after subcommands (except subcommands with their own `-v`/`--verbose`, like `gflow update`).
+`gflow` loads [both files](#shared-configuration-rules) via [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/).
+Canonical spellings beat aliases in either file. A missing, unreadable or non-UTF-8
+named file or a directory causes exit 11 even for `gflow config`.
+`--show-origin --json` reports `origin: "env-file"` for a named file.
+`--verbose` works on either side of a command unless it defines its own, as `update` does.
 
-Home resolves from `GFLOW_CLI_HOME` env, else the named/CWD `.env`, else the platform default (`Settings.home`). A `GFLOW_CLI_HOME` line inside `<home>/.env` is ignored (`config get`, `config list`, `gflow://config`, `gflow doctor` `env.unknown_keys`, exit 33); move it to env or the active named/CWD file (`--local`). Blank `GFLOW_CLI_HOME=`, `GFLOW_CLI_OUTPUT_DIR=`, `GFLOW_CLI_DB_PATH=`, or `GFLOW_CLI_HAR_PATH=` means unset, never CWD.
+`GFLOW_CLI_HOME` comes from the environment, then the local file, then the platform
+default. A home setting in `<home>/.env` has no effect. Move it to the environment
+or local file. Blank `GFLOW_CLI_HOME`, `GFLOW_CLI_OUTPUT_DIR`, `GFLOW_CLI_DB_PATH`
+and `GFLOW_CLI_HAR_PATH` count as unset.
 
-An invalid value stops every command except `gflow config` with exit 11 (`ConfigurationError`), naming the key, masked value, source, and repair (`--json`: Problem Details with `key` and `origin`; see [Troubleshooting](#troubleshooting)). Template: [`.env.template`](../.env.template).
+Invalid values stop commands with exit 11 (`ConfigurationError`). The error
+names the key, masked value, source and repair. JSON includes `key` and `origin`.
+Repair it with `gflow config` ([Troubleshooting](#troubleshooting)).
 
 ```bash
 cp .env.template .env

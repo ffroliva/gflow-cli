@@ -47,7 +47,7 @@ Chromium is treated as a **fatal error**, not a fallback (#222). For the measure
 request shapes, Chrome runs headless only to mint the reCAPTCHA token, and the request
 goes to Flow over direct HTTP. The commands that still drive Flow's interface run it
 headed, except `video extend` on flow.google.com, the page fallback of `media trash` /
-`media restore`, the video download-menu upscales (4K unmeasured), image-to-image from one local `--ref` file in an existing project on an otherwise direct request, a credit-capped text-to-video of an explicit measured key, reference-to-video from one local image, and a `movie run` with no characters and no instruction cards, which run headless under `auto` (`GFLOW_CLI_TRANSPORT=ui_automation` keeps them headed); `GFLOW_CLI_BROWSER_VISIBILITY=headed` shows the window for every command. The
+`media restore`, the video download-menu upscales (4K unmeasured), image-to-image from one local `--ref` file in an existing project with `nano2` on an otherwise direct request, a credit-capped text-to-video of an explicit measured key, reference-to-video from one local image, and a `movie run` with no characters and no instruction cards, which run headless under `auto` (`GFLOW_CLI_TRANSPORT=ui_automation` keeps them headed); `GFLOW_CLI_BROWSER_VISIBILITY=headed` shows the window for every command. The
 per-command list is in [BROWSER_MODES](BROWSER_MODES.md). The headless mint was
 measured as accepted on two accounts on Windows
 ([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)); macOS,

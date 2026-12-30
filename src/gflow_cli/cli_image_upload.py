@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Any
 
 import click
 import structlog
 from rich.console import Console
+from rich.markup import escape
 
 from gflow_cli import json_output
 from gflow_cli._cli_helpers import (
@@ -37,6 +39,8 @@ from gflow_cli.config import Settings, get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.errors import DataStoreError
 from gflow_cli.paths import extension_from_magic, image_dimensions
+from gflow_cli.services import collection_mirror
+from gflow_cli.services.collections import move_to_collection_service
 
 console = Console()
 log = structlog.get_logger(__name__)
@@ -92,12 +96,22 @@ _PROJECT_TITLE = "gflow-cli upload"
         "evaluate_fetch/bearer/sapisidhash."
     ),
 )
+@click.option(
+    "--collection",
+    "collection",
+    default=None,
+    help=(
+        "Put the uploaded image into this collection (UUID or slash path, created if missing). "
+        "Uploading a file flagged out of sync clears its flag."
+    ),
+)
 @output_format_option(allow_id=False)
 def upload(
     path: Path,
     project_id: str | None,
     profile: str | None,
     transport: str | None,
+    collection: str | None = None,
     as_json: bool = False,
 ) -> None:
     """Upload PATH and print its media id."""
@@ -115,6 +129,7 @@ def upload(
             image_path=path,
             project_id=project_id,
             transport=transport,
+            collection=collection,
             as_json=as_json,
         ),
         cli_command="image upload",
@@ -139,8 +154,15 @@ async def _run_upload(
     image_path: Path,
     project_id: str | None = None,
     transport: str | None = None,
+    collection: str | None = None,
     as_json: bool = False,
-) -> None:
+    quiet: bool = False,
+) -> dict[str, Any]:
+    """Upload, catalog, settle the out-of-sync flag and file into ``collection``.
+
+    ``quiet`` prints nothing and only returns the result, for the MCP tool.
+    """
+    silent = as_json or quiet
     settings = get_settings()
     data = await asyncio.to_thread(image_path.read_bytes)  # validated: at most 20 MB
     recorder = OperationRecorder.open(settings)
@@ -152,40 +174,82 @@ async def _run_upload(
             out_dir=settings.output_dir,
         ) as client:
             if project_id is None:
-                if not as_json:
+                if not silent:
                     console.print("  Creating project...")
                 project = await client.create_project(title=_PROJECT_TITLE)
             else:
                 project = ProjectInfo(project_id=project_id, title=_PROJECT_TITLE)
-            if not as_json:
+            if not silent:
                 console.print(f"  Project: [dim]{project.project_id}[/dim]")
                 console.print(f"  Uploading {image_path.name}...")
             with reported_on_failure(project.title_warnings()):  # #1820: the project exists
                 asset = await _upload(client, project.project_id, image_path, data)
             # Inside the client: a close that hangs or raises must not hide a stored upload.
-            _record(recorder, profile_name, profile_dir, project, asset, image_path, as_json)
-            _report(asset, project, data, as_json=as_json)
+            _record(recorder, profile_name, profile_dir, project, asset, image_path, silent)
+            collection_mirror.settle_reupload(
+                settings.resolved_db_path(), profile_name, image_path, asset.name
+            )
+            extra = await _file_into_collection(
+                client, project.project_id, asset.name, collection, profile_name
+            )
+            payload = _payload(asset, project, data) | extra
+            if not quiet:
+                _report(asset, project, payload, as_json=as_json)
+            return payload
     finally:
         recorder.close()
 
 
-def _report(asset: AssetInfo, project: ProjectInfo, data: bytes, *, as_json: bool) -> None:
-    title_warnings = project.title_warnings()  # #1804
-    if as_json:
-        ext = extension_from_magic(data[:12]) or ""  # validated: always a known image
-        json_output.emit(
-            {
-                "status": "ok",
-                "media_id": asset.name,
-                "mime": "image/" + ext.lstrip(".").replace("jpg", "jpeg"),
-                "bytes": len(data),
-                "project_id": project.project_id,
-                "display_name": asset.display_name,
-                "width": asset.width or None,  # null when the header is unreadable
-                "height": asset.height or None,
-                **({"warnings": title_warnings} if title_warnings else {}),
-            }
+async def _file_into_collection(
+    client: FlowApiClient,
+    project_id: str,
+    media_id: str,
+    collection: str | None,
+    profile_name: str,
+) -> dict[str, Any]:
+    """Move the stored upload; a failure is reported beside the successful upload."""
+    if not collection or not collection.strip():
+        return {}
+    try:
+        res = await move_to_collection_service(
+            project_id,
+            [media_id],
+            collection=collection,
+            profile=profile_name,
+            create_if_missing=True,
+            client=client,
         )
+    except Exception as exc:  # noqa: BLE001 - the upload itself succeeded
+        log.warning("cli.image_upload.collection_move_failed", error=str(exc))
+        return {"collection_move_error": str(exc)}
+    if res.get("missing_ids"):
+        return {"collection_move_error": "Flow did not report the upload as moved."}
+    summary = {k: res.get(k) for k in ("collection_id", "collection_path", "moved_count")}
+    summary |= {k: res[k] for k in ("listing_pending", "local_files") if res.get(k)}
+    return {"collection": summary}
+
+
+def _payload(asset: AssetInfo, project: ProjectInfo, data: bytes) -> dict[str, Any]:
+    ext = extension_from_magic(data[:12]) or ""  # validated: always a known image
+    title_warnings = project.title_warnings()  # #1804
+    return {
+        "status": "ok",
+        "media_id": asset.name,
+        "mime": "image/" + ext.lstrip(".").replace("jpg", "jpeg"),
+        "bytes": len(data),
+        "project_id": project.project_id,
+        "display_name": asset.display_name,
+        "width": asset.width or None,  # null when the header is unreadable
+        "height": asset.height or None,
+        **({"warnings": title_warnings} if title_warnings else {}),
+    }
+
+
+def _report(
+    asset: AssetInfo, project: ProjectInfo, payload: dict[str, Any], *, as_json: bool
+) -> None:
+    if as_json:
+        json_output.emit(payload)
         return
     # Render the id prominently: it is the load-bearing output.
     console.print(f"[bold green]Asset UUID:[/bold green] [bold]{asset.name}[/bold]")
@@ -193,7 +257,14 @@ def _report(asset: AssetInfo, project: ProjectInfo, data: bytes, *, as_json: boo
         f"[dim]Dimensions:[/dim] {asset.width} x {asset.height}  "
         f"[dim]Project:[/dim] {project.project_id}",
     )
-    print_result_warnings(console, title_warnings)
+    if summary := payload.get("collection"):
+        console.print(f"  Collection: {escape(str(summary['collection_path']))}")
+    if error := payload.get("collection_move_error"):
+        console.print(
+            "[yellow]The image was uploaded, but not moved to the collection: "
+            f"{escape(str(error))}[/yellow]"
+        )
+    print_result_warnings(console, project.title_warnings())
 
 
 async def _upload(

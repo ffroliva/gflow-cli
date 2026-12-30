@@ -24,6 +24,7 @@ from gflow_cli._cli_helpers import (
     OutputFormat,
     _handle_gflow_error,  # pyright: ignore[reportPrivateUsage]
     _handle_unhandled_error,  # pyright: ignore[reportPrivateUsage]
+    _resolve_profile,
     command_tree,
     help_json_path,
     output_format_option,
@@ -36,6 +37,7 @@ from gflow_cli.cli_auth_upload_terms import is_interactive_terminal
 from gflow_cli.cli_cancel import cancel as _cancel_command
 from gflow_cli.cli_capabilities import capabilities as _capabilities_command
 from gflow_cli.cli_character import character as _character_group
+from gflow_cli.cli_collections import collection_group as _collection_group
 from gflow_cli.cli_config import config as _config_group
 from gflow_cli.cli_credits import credits as _credits_group
 from gflow_cli.cli_data import data as _data_group
@@ -57,6 +59,7 @@ from gflow_cli.cli_reconcile import reconcile as _reconcile_command
 from gflow_cli.cli_request_key import request_key as _request_key_command
 from gflow_cli.cli_run import run as _run_command
 from gflow_cli.cli_scene import scene as _scene_group
+from gflow_cli.cli_setup import setup as _setup_command
 from gflow_cli.cli_telemetry import telemetry as _telemetry_group
 from gflow_cli.cli_tools import tools as _tools_group
 from gflow_cli.cli_update import update as _update_command
@@ -865,6 +868,8 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
     def _refuse(message: str, code: int) -> NoReturn:
         if as_json:
             click.echo(json.dumps({"status": "error", "error": message}))
+        elif output_format == OutputFormat.ID.value:
+            click.echo(message, err=True)
         else:
             console.print(
                 f"[red]{escape(message)}[/red]" if code == 2 else f"[yellow]{message}[/yellow]"
@@ -878,7 +883,7 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
         if not names:
             _refuse("No profiles with a saved session.", 1)
     else:
-        names = [profile or _resolve_or_exit()]
+        names = [_resolve_profile(profile)]
 
     authenticated = FlowSessionOutcome.AUTHENTICATED.value
     results: list[dict[str, str | None]] = []
@@ -1029,6 +1034,7 @@ main.add_command(_audio_group)
 main.add_command(_voice_group)
 main.add_command(_capabilities_command)
 main.add_command(_character_group)
+main.add_command(_collection_group)
 main.add_command(_config_group)
 main.add_command(_credits_group)
 main.add_command(_data_group)
@@ -1052,6 +1058,7 @@ main.add_command(_request_key_command)
 main.add_command(_run_command)
 main.add_command(_models_command)
 main.add_command(_scene_group)
+main.add_command(_setup_command)
 main.add_command(_telemetry_group)
 main.add_command(_tools_group)
 
@@ -1272,6 +1279,11 @@ def serve(port: int, host: str, profile: str | None, transport: str, no_spend: b
                 "[dim]Set it in .env (CWD or $GFLOW_CLI_HOME) or as an environment variable.[/dim]"
             )
             sys.exit(11)
+        console.print(
+            "[yellow]Warning:[/yellow] gflow serve does not encrypt. On a network, others can "
+            "read the token and use your account.\n"
+            "[dim]Use an SSH tunnel or a TLS proxy (gflow docs mcp).[/dim]"
+        )
 
     if transport == "sse":
         console.print(

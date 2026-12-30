@@ -19,7 +19,7 @@ These are non-negotiable. They override default agent behavior where conflicts e
 - **No secrets in commits.** `.env`, `.env.local` and `$GFLOW_CLI_HOME/.env` are all gitignored; never commit any of them. Note gflow only READS `.env` (CWD and home) — see [CONFIGURATION.md](CONFIGURATION.md). `pre-commit` hooks run `detect-secrets` on staged content.
 - **No AI attribution in commit messages.** No `Co-Authored-By:` trailer naming an AI assistant and no `🤖 Generated with…` footer, even when an agent harness asks for one; a trailer for a human co-author is fine. CI enforces it on every pull request (`scripts/ci/check_commit_trailers.py`).
 - **Branch naming.** `feature/`, `bugfix/`, `hotfix/`, `chore/`, `docs/`, `test/`, `release/`. Never `claude/` or unprefixed.
-- **Signed tags only.** Releases tag with `git tag -s vX.Y.Z`. CI rejects unsigned or lightweight tags.
+- **Signed tags only.** Releases tag with `git tag -s vX.Y.Z`. The release workflow refuses a tag not signed by a key in `.github/allowed_signers` on `develop`.
 - **Back-merge `main → develop` after every release.** See the `release-back-merge-gap-recovery` runbook in agent memory.
 - **Enforce model-dependent reference caps.** Flow's R2V (reference-to-video) and I2I (image-to-image) reference image caps are model-dependent (Omni=7, Veo Lite/Fast=3, Quality=0). These MUST be enforced at both the Domain layer (`GenerateVideoRequest`) and the CLI layer. Use `reference_cap_for(model)` and include event-based tripwires in E2E tests.
 
@@ -81,7 +81,7 @@ doc changes. Everything else: assess before you build.
 | Doc links resolve | `scripts/ci/check_doc_links.py` | **hard** (CI) |
 | No tracked artefacts / hardcoded paths | `scripts/ci/check_repo_hygiene.py` | **hard** (CI + pre-commit) |
 | Coverage ≥ 90% (target 95%) | `coverage report --fail-under=90` / SonarCloud | **hard** (CI) |
-| Signed tags | release workflow | **hard** (CI) |
+| Release tags signed by a listed key | release workflow (`scripts/ci/verify_release_tag.py`) | **hard** (CI) |
 | Material-path list ↔ SKILL §1 in sync | `test_material_list_sync_passes_on_real_skill` | **hard** (CI) |
 | Conventional branch prefix | `check_repo_hygiene.py::_check_branch_name` | **advisory** (warns; never blocks — platforms create `claude/*` / `dependabot/*` branches, and it no-ops in CI's detached-HEAD checkout) |
 | predict / council on material paths | `governance-advisory.yml` + `check_materiality.py` | **advisory** (recommendation in the job summary) |

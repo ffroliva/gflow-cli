@@ -4,7 +4,7 @@
 
 ## Key facts
 
-- Two surfaces, one package: the `gflow` CLI (70+ commands, typed exit codes, `gflow --help --json` for the whole tree) and an MCP server with 41 tools (`gflow mcp run` over stdio, `gflow serve` for Streamable HTTP at `/mcp`); CLI-to-MCP parity is enforced in CI.
+- Two surfaces, one package: the `gflow` CLI (70+ commands, typed exit codes, `gflow --help --json` for the whole tree) and an MCP server with 48 tools (`gflow mcp run` over stdio, `gflow serve` for Streamable HTTP at `/mcp`); CLI-to-MCP parity is enforced in CI.
 - Listed in the official MCP Registry as `io.github.ffroliva/gflow-cli`; install from PyPI (`gflow-cli`); macOS, Windows and Linux; Python 3.11 to 3.14.
 - Connect a client: Claude Code plugin (`/plugin marketplace add ffroliva/gflow-cli`, then `/plugin install gflow@gflow-cli`), `gflow mcp setup` (every client found; `--target claude-desktop|cursor|vscode|codex|claude-code` for one), or any MCP client with command `uvx gflow-cli mcp run`.
 - Video models: Veo 3.1 Lite (8 s) and Omni 1.2 Flash (15 s, up to 7 reference images). Image models: Nano Banana 2.1, Nano Banana 2 Lite, Nano Banana 3 (`nano3`). Flow has retired Veo 3.1 Fast, Veo 3.1 Quality, Omni 1.1 Flash, Nano Banana Pro and Imagen 4; gflow refuses them before submit and names a replacement. Nano Banana Pro still works through the Gemini API (`--provider gemini`). `gflow models list` prints the current table.
@@ -35,7 +35,7 @@
 - `gflow --help --json` (or `gflow <group> [<cmd>] --help --json`) prints the command tree as JSON — each command's path, params, `deprecated`, `replaced_by` and `spends_credits` (true when it submits a new generation: video spends Veo credits, image the daily image quota) — for agents to discover commands without scraping help text (#1203).
 - MIT licensed, not affiliated with Google.
 
-`gflow capabilities [--json]` (and the MCP resource `capabilities://self`, the same document except on a no-spend server) declares, with no call to Flow, what gflow can drive: `yes`/`no`/`partial`/`unknown` per key (`generate.image`, `generate.video`, `submit.no_wait`, `status`, `wait`, `download`, `upload`, `abort.local`, `cancel.server`, `idempotent_submit`, `reconcile`, `credits.balance`), with a note on every `partial`; `cancel.server` and `idempotent_submit` are `no` (#1197, docs/CAPABILITIES.md).
+`gflow capabilities [--json]` (and the MCP resource `capabilities://self`, the same document except on a no-spend server) declares, with no call to Flow, what gflow can drive: `yes`/`no`/`partial`/`unknown` per key (`generate.image`, `generate.video`, `submit.no_wait`, `status`, `wait`, `download`, `upload`, `abort.local`, `cancel.server`, `idempotent_submit`, `reconcile`, `credits.balance`), with a note on every `partial`; `cancel.server` is `no` and `idempotent_submit` is `partial` (MCP calls with an `idempotency_key`) (#1197, docs/CAPABILITIES.md).
 
 `gflow models list|show` lists the image and video models gflow can drive, with aliases, durations and reference caps; retirement dates are read from Flow's catalog once a day, with a static table as fallback. Every error envelope (CLI `--json`, MCP) carries `charged` (`yes`/`no`/`maybe`) and `next_action` (`retry`, `reauth`, `reconcile`, ...); a billed request or an image submit is sent once and never resent, so `reconcile` means check the project in Flow first. Details: [docs/ERRORS.md](docs/ERRORS.md), [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 

@@ -10,6 +10,30 @@
 
 > Esta é a tradução em português do Brasil do [README.md](README.md). Em caso de divergência, vale a versão em inglês. Comandos, flags, variáveis de ambiente e saídas do programa ficam em inglês. Encontrou um erro de tradução? Abra uma [issue](https://github.com/ffroliva/gflow-cli/issues) ou um pull request.
 
+## Como executar o instalador
+
+Para abrir o assistente agora, use o [uv](https://docs.astral.sh/uv/getting-started/installation/) na raiz do repositório com a [branch develop](https://github.com/ffroliva/gflow-cli/tree/develop) ativa.
+
+```bash
+uv run --frozen gflow setup
+```
+
+Se conectar um cliente MCP dessa forma, mantenha o repositório e a pasta `.venv` no mesmo local. Se mover o repositório, recrie o ambiente com `uv sync`, altere o comando do servidor `gflow` no cliente para o novo caminho absoluto de `.venv/bin/gflow` (`.venv\Scripts\gflow.exe` no Windows) e reinicie o cliente. O assistente preserva as entradas existentes.
+
+Na raiz do repositório, execute o comando do seu sistema.
+
+**Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
+
+```powershell
+.\install.ps1
+```
+
+**macOS / Linux · Bash** · [install.sh](https://github.com/ffroliva/gflow-cli/blob/develop/install.sh)
+
+```bash
+bash ./install.sh
+```
+
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
 
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
@@ -35,7 +59,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (HTTP direto; o navegador só gera o token do reCAPTCHA)
 
-| Comando | Modo do navegador na v0.124.0 | Motivo |
+| Comando | Modo do navegador na v0.125.0 | Motivo |
 |---|---|---|
 | `image t2i` | headless | Texto para imagem com `nano2` em uma das cinco proporções clássicas medidas (quantidade de 1 a 4); as nove proporções do menu usam a interface do Flow, ou `nano2-lite` / `nano3` em 9:16, quantidade 1, sem referência; sem `--thinking-level`: os formatos de imagem medidos |
 | `image generate` | headless | Resolve para `t2i` ou `i2i`; valem as regras do comando resolvido |
@@ -68,7 +92,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (interface do Flow)
 
-| Comando | Modo do navegador na v0.124.0 | Motivo |
+| Comando | Modo do navegador na v0.125.0 | Motivo |
 |---|---|---|
 | `auth login` | headed | Login interativo; precisa de uma tela uma única vez |
 | `auth accept-upload-terms` | headed | O dono da conta registra os termos de upload de vídeo do Flow uma vez por perfil, num terminal; a persistência do valor em modo headless não foi medida |
@@ -92,9 +116,10 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Sem navegador**
 
-| Comando | Modo do navegador na v0.124.0 | Motivo |
+| Comando | Modo do navegador na v0.125.0 | Motivo |
 |---|---|---|
 | `video assemble` | nenhum | Processamento local com ffmpeg |
+| `video seam` | nenhum | Análise local de vídeo |
 | `video captions` | nenhum | Processamento local com ffmpeg |
 | `image pptx` | nenhum | Conversão local de SVG para PowerPoint |
 | `video transcribe` | nenhum | Chama o endpoint de transcrição configurado |
@@ -113,6 +138,8 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `reconcile` | nenhum | Lê o projeto do job direto no Flow para resolver um job da fila com resultado desconhecido ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)) |
 | `auth renew` | nenhum ou headless | Renova as sessões salvas em modo headless, sem login |
 | `credits user` | nenhum ou headless | Lido direto quando a sessão salva é aceita; caso contrário, no navegador do perfil (também `credits list`) |
+| `collection list` | nenhum ou headless | Usa a leitura direta quando disponível; caso contrário, uma página headless do flow.google.com. Vale também para `create`, `move`, `rename` e `delete`; criar uma pasta nova (`create`, `move --create-if-missing`) usa a página headless, exceto com `GFLOW_CLI_WIRE_WRITES=1` e a escrita direta disponível |
+| `setup` | nenhum, ou headed no login | O diagnóstico não abre janela; escolher o login no Chrome abre uma |
 | `video upscale` | nenhum, senão como acima | O GIF de 270p, o 720p original e uma exportação que o Flow já guarda são lidos direto com a sessão salva; o que precisa de token roda em headless, assim como qualquer leitura que falhar ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 
 Um envio direto que o Flow recusa como atividade incomum é repetido **uma vez** a partir de um navegador headless novo; uma segunda recusa é final, e uma janela visível só abre quando `--browser-visibility headed` (ou `GFLOW_CLI_BROWSER_VISIBILITY=headed`) está definido. Medido no Windows; macOS e Linux não foram medidos. A regra de rota e as condições que forçam o caminho da interface: [BROWSER_MODES](docs/BROWSER_MODES.md).
@@ -126,7 +153,7 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 | | |
 |---|---|
 | **O que é** | Um único pacote Python que é ao mesmo tempo uma CLI (`gflow`) e um servidor MCP (`gflow mcp run`, `gflow serve`) para o Google Flow |
-| **Para agentes de IA** | **41 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
+| **Para agentes de IA** | **48 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
 | **No terminal** | Mais de 70 comandos com códigos de saída tipados, a maioria com saída `--json`; `gflow --help --json` imprime a árvore inteira para agentes |
 | **Modelos de vídeo** | Veo 3.1 Lite e Omni 1.2 Flash (até 15 s, até 7 imagens de referência) |
 | **Modelos de imagem** | Nano Banana 2.1, Nano Banana 2 Lite, Nano Banana 3 |
@@ -146,6 +173,21 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 - **Acompanha gastos e mídias**: o saldo de créditos do Veo (`gflow credits`), um catálogo local de mídias (`gflow data`), uma verificação de saúde (`gflow doctor`), um rascunho de relatório de bug gerado a partir de um pacote local de incidente (`gflow feedback`) e saída para S3, MinIO ou Google Cloud Storage.
 
 Os recursos que estão a caminho são acompanhados na [#1367](https://github.com/ffroliva/gflow-cli/issues/1367).
+
+## Como instalar o gflow-cli no Windows, macOS ou Linux?
+
+Nas versões estáveis que incluem o assistente, instale a CLI do Google Flow com o `uv` e inicie a configuração.
+
+```bash
+uv tool install gflow-cli
+gflow setup
+```
+
+Faça login no Google pelo Chrome e escolha quais assistentes de IA conectar via MCP. Pressione Enter para pular uma etapa. Você pode repetir a configuração quando quiser, sem gastar créditos do Flow.
+
+Se você não tem o uv, procure o arquivo `INSTALL.md` na [versão estável mais recente](https://github.com/ffroliva/gflow-cli/releases/latest). Os comandos para PowerShell e Bash verificam a integridade do script antes de executá-lo. Se o arquivo ou o comando `gflow setup` não estiver disponível, siga as instruções manuais abaixo.
+
+Em CI, `gflow setup --non-interactive` executa apenas o diagnóstico. O código de saída 33 indica que o `gflow doctor` encontrou algo a verificar, como a ausência de um perfil. [Instalação e solução de problemas](https://ffroliva.github.io/gflow-cli/docs/installation/)
 
 ## Como conectar o Claude Code, o Cursor ou o Codex ao Google Flow?
 
@@ -265,7 +307,7 @@ Comparação feita a partir do README de cada projeto em 2026-11-25. "—" signi
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Interfaces | CLI e servidor MCP (41 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
+| Interfaces | CLI e servidor MCP (48 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
 | Instalação | `uv tool install gflow-cli` (PyPI) | git clone, build com npm | npm, binários | clone, `pip install -e`, extensão do Chrome descompactada, processo de ponte | npm | git clone, carregar extensão descompactada |
 | MCP Registry oficial | Sim | — | — | — | sem MCP | sem MCP |
 | MCP via HTTP | Sim (`gflow serve`) | — | — | SSE (segundo o `docs/MCP_GUIDE.md` dele) | sem MCP | sem MCP |

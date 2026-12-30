@@ -88,7 +88,7 @@ async def upscale_without_browser(
     confirmed = same_workflow and upscale_aspect_slot(listed) == upscale_aspect_slot(row)
     if listed is not None and not confirmed:
         remember_listed_row(profile_dir, media_id, listed)
-        row = upscale_catalog_row(settings, profile_dir, media_id)
+        row = listed
     source = upscale_source(media_id, exported, row)
     data = None if source is None else await browserless_upscale(profile_dir, source, project_id)
     if data is None:

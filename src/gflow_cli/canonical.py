@@ -24,7 +24,8 @@ requests.** The state of Flow and the project at run time is not in the key. In 
 * The key is for comparing requests now, not for storing: a gflow release may change it.
 
 It is not an idempotency token: gflow and Flow never look at it, and a second submit is a
-second, separately charged generation (``gflow capabilities``, ``idempotent_submit: no``).
+second, separately charged generation. The MCP tools take a caller's own ``idempotency_key``
+for that (``gflow_cli.mcp.idempotency``); the CLI has no equivalent (#2238).
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ SCHEMA_VERSION = 1
 OMITTED_PARAMS = frozenset(
     {
         "browser_visibility",
+        "collection",
         "continue_on_error",
         "dry_run",
         "jitter",

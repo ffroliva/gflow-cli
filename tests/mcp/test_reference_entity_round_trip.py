@@ -39,7 +39,7 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     seen: dict[str, Any] = {}
 
     async def fake_run(
-        *, profile: str, task_type: str, payload: dict[str, Any], wait: bool
+        *, profile: str, task_type: str, payload: dict[str, Any], wait: bool, **_: Any
     ) -> dict[str, Any]:
         seen["task_type"] = task_type
         seen["payload"] = payload

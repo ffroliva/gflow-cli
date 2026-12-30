@@ -9,7 +9,9 @@ trashed, ``null`` for restored).
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
@@ -40,6 +42,9 @@ SCRAPE_WIZ_JS = """
     };
 }
 """
+
+#: ``page.evaluate`` has no timeout of its own; a stalled reply must not hold the command.
+_PAGE_RPC_SECONDS = 60.0
 
 EVAL_FETCH_JS = """
 async ({ url, body }) => {
@@ -158,14 +163,17 @@ def parse_restore_response(frame: object, expected_media_id: str | None = None) 
     return parse_mutation_response(frame, expected_media_id=expected_media_id, archived=False)
 
 
-async def page_set_archived(
-    page: Page, media_id: str, project_id: str, *, archived: bool
-) -> dict[str, Any]:
-    """Execute pGCYOe trash/restore mutation inside Playwright page context."""
-    await page.goto("https://flow.google.com", wait_until="domcontentloaded", timeout=45_000)
-    await raise_if_known_landing(
-        page, requested="https://flow.google.com", at="migrated.media_trash"
-    )
+async def page_scrape_wiz_tokens(
+    page: Page,
+    *,
+    at_label: str,
+    always_goto: bool = False,
+) -> Tokens:
+    """Ensure ``page`` is on ``flow.google.com`` and scrape WIZ CSRF tokens."""
+    current = page.url or ""
+    if always_goto or urlsplit(current).hostname != "flow.google.com":
+        await page.goto("https://flow.google.com", wait_until="domcontentloaded", timeout=45_000)
+        await raise_if_known_landing(page, requested="https://flow.google.com", at=at_label)
 
     raw_eval = await page.evaluate(SCRAPE_WIZ_JS)
     tokens_res: dict[str, str] = (
@@ -180,7 +188,7 @@ async def page_set_archived(
             content = await page.content()
         except PlaywrightError as exc:
             # The page went away mid-read: no tokens, so the signed-out error below says so.
-            log.info("media_trash.page_content_unavailable", error=type(exc).__name__)
+            log.info("page_rpc.page_content_unavailable", error=type(exc).__name__)
             content = ""
         at = extract_wiz_token(content, "SNlM0e") or ""
         if not fsid:
@@ -193,40 +201,74 @@ async def page_set_archived(
             "Signed out of Flow: missing 'at' token in page",
             charged="no",
         )
+    return Tokens(at=at, fsid=fsid, bl=bl)
 
-    payload = build_mutation_payload(media_id, project_id, archived=archived)
-    tokens = Tokens(at=at, fsid=fsid, bl=bl)
-    req = build_rpc_request(TRASH_RPC, tokens, headers={}, payload=payload)
 
-    res = cast(
-        "dict[str, Any]",
-        await page.evaluate(
-            EVAL_FETCH_JS,
-            {"url": str(req.url), "body": req.content.decode("utf-8")},
-        ),
-    )
+async def page_exec_batchexecute(
+    page: Page,
+    rpcid: str,
+    payload: list[Any],
+    *,
+    at_label: str,
+    action_label: str | None = None,
+    always_goto: bool = False,
+) -> object:
+    """Execute one batchexecute RPC inside Playwright page context and return its first frame."""
+    tokens = await page_scrape_wiz_tokens(page, at_label=at_label, always_goto=always_goto)
+    req = build_rpc_request(rpcid, tokens, headers={}, payload=payload)
+
+    try:
+        async with asyncio.timeout(_PAGE_RPC_SECONDS):
+            raw = await page.evaluate(
+                EVAL_FETCH_JS,
+                {"url": str(req.url), "body": req.content.decode("utf-8")},
+            )
+    except (PlaywrightError, TimeoutError) as exc:  # sent, or about to be: no status says which
+        raise FlowApiError(
+            f"No reply from Flow page evaluation ({rpcid}): {type(exc).__name__}",
+            route=rpcid,
+            charged="no",
+        ) from None
+    res = cast("dict[str, Any]", raw)
     status = cast("int", res.get("status", 0))
     text = cast("str", res.get("text", ""))
     if status != 200:
         raise FlowApiError(
-            f"HTTP {status} from Flow page evaluation",
+            f"HTTP {status} from Flow page evaluation ({rpcid})",
             status=status,
-            route=TRASH_RPC,
+            route=rpcid,
             charged="no",
         )
-    frames = [p for r, p in parse_frames(text) if r == TRASH_RPC]
+    frames = [p for r, p in parse_frames(text) if r == rpcid]
     if not frames:
         errors = rpc_errors(text)
         code = errors[0].code if errors and errors[0].code is not None else None
-        action = "trash" if archived else "restore"
+        label = f"{rpcid} {action_label}" if action_label else rpcid
         raise FlowApiError(
-            f"pGCYOe {action} rejected by Flow (code={code})",
+            f"{label} rejected by Flow (code={code})",
             status=status,
             code=code,
-            route=TRASH_RPC,
+            route=rpcid,
             charged="no",
         )
-    return parse_mutation_response(frames[0], expected_media_id=media_id, archived=archived)
+    return frames[0]
+
+
+async def page_set_archived(
+    page: Page, media_id: str, project_id: str, *, archived: bool
+) -> dict[str, Any]:
+    """Execute pGCYOe trash/restore mutation inside Playwright page context."""
+    payload = build_mutation_payload(media_id, project_id, archived=archived)
+    action = "trash" if archived else "restore"
+    frame = await page_exec_batchexecute(
+        page,
+        TRASH_RPC,
+        payload,
+        at_label="migrated.media_trash",
+        action_label=action,
+        always_goto=True,
+    )
+    return parse_mutation_response(frame, expected_media_id=media_id, archived=archived)
 
 
 async def page_trash_media(page: Page, media_id: str, project_id: str) -> dict[str, Any]:

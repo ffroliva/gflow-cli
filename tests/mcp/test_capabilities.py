@@ -55,6 +55,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "video extend": _VIDEO,
     "video transcribe": None,
     "video captions": None,
+    "video seam": None,
     "movie run": _VIDEO,
     "data download": "download",
     "image upload": "upload",
@@ -77,6 +78,11 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "character rm": None,
     "character show": None,
     "character voices": None,
+    "collection list": None,
+    "collection create": None,
+    "collection move": None,
+    "collection rename": None,
+    "collection delete": None,
     "config get": None,
     "config list": None,
     "config path": None,
@@ -132,6 +138,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "tools run": None,
     "tools show": None,
     "update": None,
+    "setup": None,  # onboarding of this machine, outside the generation lifecycle
     "video upscale": None,
     "video assemble": None,
 }
@@ -176,7 +183,7 @@ def test_issue_vocabulary_is_present_and_server_cancel_is_honest() -> None:
     }
     assert doc["credits.balance"] == "partial"  # Veo credits only; image quotas unread
     assert doc["cancel.server"] == "no"
-    assert doc["idempotent_submit"] == "no"
+    assert doc["idempotent_submit"] == "partial"  # MCP idempotency_key only (#2238)
     # #1194 is not built: no CLI --no-wait / status / wait. The MCP task path covers
     # part of it, which is what `partial` says — never a bare `yes`.
     for key in ("submit.no_wait", "status", "wait"):
@@ -556,6 +563,12 @@ def test_no_spend_note_makes_no_gemini_claim() -> None:
     doc = caps.build_capabilities("auto", no_spend=True)
 
     assert "gemini" not in doc["notes"]["generate.image"].lower()
+
+
+def test_nano3_direct_note_distinguishes_same_project_and_foreign_references() -> None:
+    note = caps.build_capabilities("flow.google.com")["notes"]["generate.image"]
+    assert "nano3" in note and "two distinct captioned images from this project" in note
+    assert "2 to 5 distinct captioned images at 3:4" in note
 
 
 def test_the_migrated_image_note_names_the_resolution_restriction() -> None:

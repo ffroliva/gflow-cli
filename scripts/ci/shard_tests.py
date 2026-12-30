@@ -10,7 +10,7 @@ with no record (a new one) counts as the average, so it never lands at random.
 Refresh the record from CI's shard reports, never a local run: Windows inflates
 some files far past their Linux time (test_cleanup.py: 242 s locally, 3 s on CI),
 which unbalances the Linux shards. From a recent develop push run (artifacts are
-kept one day):
+kept seven days):
 
     gh run download <run-id> -p 'shard-*' -D tmp/shards
     uv run python scripts/ci/shard_tests.py tmp/shards/shard-*/pytest-report.xml

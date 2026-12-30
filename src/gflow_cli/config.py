@@ -332,11 +332,9 @@ class Provider(StrEnum):
 class UiMode(StrEnum):
     """Requested Flow UI arm for generation commands (issue #299).
 
-    ``auto`` binds whatever the composer renders (classic or agentic).
-    ``classic`` recovers the classic composer and, if the arm is still agentic,
-    fails fast (``UiModeUnavailableError``, exit 28) BEFORE submitting — zero
-    credits. ``agentic`` switches to (and requires) the agentic surface.
-    Subsumes the deprecated ``prefer_classic`` / ``force_agent_ui``.
+    The labs UI resolves ``auto`` to classic unless image instructions require
+    agentic. The migrated composer has its own editor checks. This preference
+    does not control the account's Agent switch.
     """
 
     AUTO = "auto"
@@ -891,7 +889,9 @@ class Settings(BaseSettings):
             "never retried through the browser. Used only with the default direct_http "
             "transport (not under GFLOW_CLI_TRANSPORT=ui_automation or an experimental "
             "transport) and skipped under GFLOW_CLI_FLOW_HOST=labs.google. Other commands that "
-            "create a project keep the browser path. Default off on every platform: "
+            "create a project keep the browser path. `gflow collection create`, `collection "
+            "move --create-if-missing` and their MCP twins also make new folders directly, "
+            "whatever the transport and host settings. Default off on every platform: "
             "GFLOW_CLI_WIRE_WRITES=1 turns it on. On macOS reading the cookies can raise a "
             "Keychain prompt, as for GFLOW_CLI_WIRE_READS."
         ),
@@ -914,11 +914,9 @@ class Settings(BaseSettings):
     ui_mode: UiMode | None = Field(
         default=None,
         description=(
-            "Requested Flow UI arm: 'auto' (bind whatever renders), 'classic' "
-            "(require the classic composer; abort with exit 28 if the arm is "
-            "agentic — no credits spent), or 'agentic' (skip classic recovery). "
-            "Unset resolves via --ui-mode, then the deprecated "
-            "GFLOW_CLI_PREFER_CLASSIC, then 'auto'. Override via GFLOW_CLI_UI_MODE."
+            "Flow UI mode. On labs.google, auto requests classic unless image instructions "
+            "require agentic. Agentic excludes direct HTTP. UI recovery can leave the "
+            "Agent switch off on flow.google.com. The command's --ui-mode takes precedence."
         ),
     )
     prefer_classic: bool = Field(

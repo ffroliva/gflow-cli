@@ -1,0 +1,119 @@
+name: Installer matrix
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - "install.sh"
+      - "install.ps1"
+      - "scripts/ci/installer_release.py"
+      - "tests/scripts/test_installer_release.py"
+      - "src/gflow_cli/cli_setup.py"
+      - "src/gflow_cli/cli.py"
+      - "src/gflow_cli/mcp/setup.py"
+      - "tests/cli/test_setup.py"
+      - "tests/test_install_bash.py"
+      - "tests/test_install_windows.py"
+      - "tests/e2e/test_installer_e2e.py"
+      - ".github/workflows/installer.yml"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "hatch_build.py"
+  pull_request:
+    paths:
+      - "install.sh"
+      - "install.ps1"
+      - "scripts/ci/installer_release.py"
+      - "tests/scripts/test_installer_release.py"
+      - "src/gflow_cli/cli_setup.py"
+      - "src/gflow_cli/cli.py"
+      - "src/gflow_cli/mcp/setup.py"
+      - "tests/cli/test_setup.py"
+      - "tests/test_install_bash.py"
+      - "tests/test_install_windows.py"
+      - "tests/e2e/test_installer_e2e.py"
+      - ".github/workflows/installer.yml"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "hatch_build.py"
+  workflow_dispatch:
+
+# Least-privilege read-only token; no publishing credentials on matrix runs.
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  installer-matrix:
+    name: Installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      PYTHONUTF8: "1"
+      UV_LINK_MODE: "copy"
+      GFLOW_CLI_UPDATE_CHECK: "0"
+      GFLOW_CLI_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Set up Python
+        run: uv python install 3.13
+
+      - name: Install dev dependencies
+        run: uv sync --frozen --extra dev
+
+      - name: Static syntax check (install.sh)
+        if: runner.os != 'Windows'
+        run: bash -n install.sh
+
+      - name: Static syntax check (install.ps1)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:INSTALL_PS1 = (Resolve-Path install.ps1).Path
+          foreach ($sh in @('powershell', 'pwsh')) {
+            & $sh -NoProfile -Command '$t = $null; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:INSTALL_PS1, [ref]$t, [ref]$e); if ($e.Count -gt 0) { $e | ForEach-Object { Write-Error $_.Message }; exit 1 }'
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Setup wizard unit tests
+        run: uv run --no-sync python -m pytest -q tests/cli/test_setup.py tests/scripts/test_installer_release.py --junitxml=pytest-setup.xml
+
+      - name: Test-count guard (setup wizard)
+        run: uv run --no-sync python scripts/ci/check_test_count.py pytest-setup.xml 1
+
+      - name: POSIX installer contract tests
+        if: runner.os != 'Windows'
+        run: uv run --no-sync python -m pytest -q tests/test_install_bash.py --junitxml=pytest-bash.xml
+
+      - name: Test-count guard (POSIX installer)
+        if: runner.os != 'Windows'
+        run: uv run --no-sync python scripts/ci/check_test_count.py pytest-bash.xml 1
+
+      - name: Windows installer contract tests
+        if: runner.os == 'Windows'
+        run: uv run --no-sync python -m pytest -q tests/test_install_windows.py --junitxml=pytest-windows.xml
+
+      - name: Test-count guard (Windows installer)
+        if: runner.os == 'Windows'
+        run: uv run --no-sync python scripts/ci/check_test_count.py pytest-windows.xml 1
+
+      - name: Nonprivileged installer E2E smoke (local wheel, redirected home)
+        env:
+          GFLOW_INSTALLER_E2E: "1"
+        run: uv run --no-sync python -m pytest -q -m e2e -rs tests/e2e/test_installer_e2e.py --junitxml=pytest-installer-e2e.xml
+
+      - name: Test-count guard (installer E2E smoke)
+        run: uv run --no-sync python scripts/ci/check_test_count.py pytest-installer-e2e.xml 1

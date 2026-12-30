@@ -50,7 +50,7 @@ with a logged justification (§ 5 step 8).
    # if a worktree was created: git worktree remove --force "$dir" (Windows: prune later if locked)
    ```
    - **Any non-zero → record a `D0 — CI-mechanical` RED.** This is a hard blocker regardless of the LLM dimensions' verdicts; surface the failing command + output verbatim in the report and do NOT call the PR merge-ready. (Mirrors the SonarCloud-gate rule in the wrapper: the council must not bless a tree CI will reject.)
-   - If running the gate is impractical (no `uv`, worktree add fails), fall back to `gh pr checks <N>` and inspect the `Repo gates` step of the `test 3.x shard (1/3)` jobs (lint and format run only there); if they are **pending or failing**, flag D0 as `UNVERIFIED — must be confirmed green before merge`, never as GREEN.
+   - If running the gate is impractical (no `uv`, worktree add fails), fall back to `gh pr checks <N>` and inspect the `Repo gates` step of the `test 3.x shard (1/2)` jobs (lint and format run only there); if they are **pending or failing**, flag D0 as `UNVERIFIED — must be confirmed green before merge`, never as GREEN.
    - **On a fork PR, `gh pr checks` is not sufficient and the fallback above is blind.**
      GitHub holds `pull_request` workflows from forks at `conclusion=action_required`
      until a maintainer clicks *Approve and run*, and such a run **does not appear in

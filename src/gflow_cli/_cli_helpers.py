@@ -114,6 +114,7 @@ __all__ = [
     "_handle_gflow_error",
     "_handle_unhandled_error",
     "_make_provider_dir",
+    "_profile_resolution_error",
     "_resolve_profile",
     "_validate_project_id",
     "apply_tool_option",
@@ -1583,18 +1584,25 @@ def _resolve_profile(profile: str | None) -> str:
         return profile
     try:
         return profile_store.resolve_profile(None)
-    except profile_store.NoProfilesError as exc:
+    except (profile_store.NoProfilesError, profile_store.NoDefaultProfileError) as exc:
+        _profile_resolution_error(exc)
+
+
+def _profile_resolution_error(
+    exc: profile_store.NoProfilesError | profile_store.NoDefaultProfileError,
+) -> NoReturn:
+    """Render the typed preflight error for a failed implicit profile selection."""
+    if isinstance(exc, profile_store.NoProfilesError):
         _preflight_exit(
             f"[yellow]{escape(str(exc))}[/yellow]", str(exc), "no-profile", type(exc).__name__
         )
-    except profile_store.NoDefaultProfileError as exc:
-        _preflight_exit(
-            f"[yellow]{escape(str(exc))}[/yellow]",
-            str(exc),
-            "no-default-profile",
-            type(exc).__name__,
-            available_profiles=exc.available,
-        )
+    _preflight_exit(
+        f"[yellow]{escape(str(exc))}[/yellow]",
+        str(exc),
+        "no-default-profile",
+        type(exc).__name__,
+        available_profiles=exc.available,
+    )
 
 
 def _make_provider_dir(profile_name: str) -> Path:
@@ -1620,10 +1628,12 @@ def _make_provider_dir(profile_name: str) -> Path:
 def _preflight_exit(
     rich_message: str, detail: str, kind: json_output.PreflightKind, cls: str, **payload: Any
 ) -> NoReturn:
-    """Exit 2 before any Flow request: Rich text, or one JSON error under ``--json``."""
+    """Exit 2 before a Flow request. Keep ID output free of diagnostics."""
     ctx = click.get_current_context(silent=True)
     if ctx is not None and ctx.meta.get(_JSON_OUTPUT_META):
         json_output.emit(json_output.preflight_payload(detail, kind=kind, cls=cls, **payload))
+    elif ctx is not None and ctx.params.get("output_format") == OutputFormat.ID.value:
+        click.echo(detail, err=True)
     else:
         _console.print(rich_message)
     sys.exit(2)
@@ -1729,6 +1739,7 @@ def validate_t2i_flags(
     ui_mode: str | None,
     thinking_level: str | None,
     resolution: str | None = None,
+    collection: str | None = None,
 ) -> None:
     """Validate single-prompt-only and arm-conflict flags on ``gflow image t2i``."""
 
@@ -1764,6 +1775,10 @@ def validate_t2i_flags(
         (
             resolution is not None,
             "--resolution is single-prompt only; remove the extra prompts.",
+        ),
+        (
+            bool(collection and collection.strip()),
+            "--collection is single-prompt only; remove the extra prompts.",
         ),
     )
     for bad, msg in multi_only_errors:

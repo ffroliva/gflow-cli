@@ -12,6 +12,30 @@
 
 > Bu, [README.md](README.md) belgesinin Türkçe çevirisidir. Farklılık olması durumunda İngilizce sürüm geçerlidir. Komutlar, bayraklar, ortam değişkenleri ve program çıktıları İngilizce bırakılmıştır. Bir çeviri hatası mı buldunuz? Bir [issue](https://github.com/ffroliva/gflow-cli/issues) veya pull request açın.
 
+## Kurulum betiğini çalıştırma
+
+Sihirbazı şimdi başlatmak için [develop dalında](https://github.com/ffroliva/gflow-cli/tree/develop) depo kök dizininden [uv](https://docs.astral.sh/uv/getting-started/installation/) ile şu komutu çalıştırın.
+
+```bash
+uv run --frozen gflow setup
+```
+
+Bir MCP istemcisini bu şekilde bağlarsanız depoyu ve `.venv` dizinini aynı konumda tutun. Depoyu taşırsanız ortamı `uv sync` ile yeniden oluşturun. İstemcideki `gflow` sunucu komutunu `.venv/bin/gflow` dosyasının (Windows’ta `.venv\Scripts\gflow.exe`) yeni mutlak yoluyla değiştirip istemciyi yeniden başlatın. Sihirbaz mevcut kayıtları korur.
+
+Depo kök dizininde işletim sisteminize uygun komutu çalıştırın.
+
+**Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
+
+```powershell
+.\install.ps1
+```
+
+**macOS / Linux · Bash** · [install.sh](https://github.com/ffroliva/gflow-cli/blob/develop/install.sh)
+
+```bash
+bash ./install.sh
+```
+
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
 
 [![PyPI version](https://img.shields.io/pypi/v/gflow-cli.svg)](https://pypi.org/project/gflow-cli/)
@@ -37,7 +61,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Başsız (headless)** (doğrudan HTTP; tarayıcı yalnızca reCAPTCHA belirtecini üretir)
 
-| Komut | v0.124.0'daki tarayıcı kipi | Neden |
+| Komut | v0.125.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
@@ -70,7 +94,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Pencereli (headed)** (Flow'un arayüzü)
 
-| Komut | v0.124.0'daki tarayıcı kipi | Neden |
+| Komut | v0.125.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
@@ -94,9 +118,10 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Tarayıcı yok**
 
-| Komut | v0.124.0'daki tarayıcı kipi | Neden |
+| Komut | v0.125.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
+| `video seam` | none | Yerel video analizi |
 | `video captions` | none | Yerel ffmpeg işlemi |
 | `image pptx` | none | Yerel SVG'den PowerPoint'e dönüştürme |
 | `video transcribe` | none | Yapılandırılmış döküm uç noktasını çağırır |
@@ -115,6 +140,8 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | `reconcile` | none | Sonucu bilinmeyen bir kuyruk işini kesinleştirmek için işin Flow projesini doğrudan okur ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)) |
 | `auth renew` | none veya headless | Kayıtlı oturumları oturum açmadan, başsız yeniler |
 | `credits user` | none veya headless | Kayıtlı oturum kabul edildiğinde doğrudan okunur; aksi halde profilin tarayıcısında (`credits list` de öyle) |
+| `collection list` | none veya headless | Doğrudan okuma kullanılabiliyorsa tarayıcı açmaz; aksi halde başsız bir flow.google.com sayfası kullanır. `create`, `move`, `rename` ve `delete` de öyle; yeni klasör oluşturma (`create`, `move --create-if-missing`), `GFLOW_CLI_WIRE_WRITES=1` ayarlı ve doğrudan yazma kullanılabilir olmadıkça başsız sayfayı kullanır |
+| `setup` | none; oturum açarken headed | Tanılama pencere açmaz; Chrome ile oturum açma seçilirse pencere açılır |
 | `video upscale` | none, aksi halde yukarıdaki gibi | 270p GIF, 720p orijinal ve Flow'un zaten tuttuğu bir dışa aktarma kayıtlı oturumla doğrudan okunur; belirteç gerektiren her şey başsız çalışır, başarısız her okuma da öyle ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 
 Flow'un olağandışı etkinlik diyerek reddettiği bir doğrudan gönderim, yeni bir başsız tarayıcıdan **bir kez** yeniden denenir; ikinci ret kesindir ve pencereli tarayıcı yalnızca `--browser-visibility headed` (veya `GFLOW_CLI_BROWSER_VISIBILITY=headed`) ayarlandığında açılır. Windows'ta ölçülmüştür; macOS ve Linux ölçülmemiştir. Yönlendirme kuralı ve arayüz yolunu zorunlu kılan koşullar: [BROWSER_MODES](docs/BROWSER_MODES.md).
@@ -128,7 +155,7 @@ Bağımsız bir projedir, Google ile bağlantılı değildir. Kendi oturum açm�
 | | |
 |---|---|
 | **Nedir?** | Google Flow için hem CLI (`gflow`) hem de MCP sunucusu (`gflow mcp run`, `gflow serve`) olan tek bir Python paketi |
-| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **41 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
+| **Ajan yüzeyi** | stdio ve Streamable HTTP üzerinden **48 MCP aracı** artı kaynaklar ve istemler; [resmî MCP Kayıt Defterinde](https://registry.modelcontextprotocol.io/) `io.github.ffroliva/gflow-cli` olarak listelenmiştir |
 | **Terminal yüzeyi** | Çoğu `--json` çıktılı, tipli çıkış kodlarına sahip 70+ komut; `gflow --help --json` ajanlar için tüm ağacı yazdırır |
 | **Video modelleri** | Veo 3.1 Lite ve Omni 1.2 Flash (15 saniyeye kadar, 7 referans görsele kadar) |
 | **Görsel modelleri** | Nano Banana 2.1, Nano Banana 2 Lite, Nano Banana 3 |
@@ -148,6 +175,21 @@ Bağımsız bir projedir, Google ile bağlantılı değildir. Kendi oturum açm�
 - **Harcama ve medyayı takip etme**: Veo kredi bakiyesi (`gflow credits`), yerel medya kataloğu (`gflow data`), sağlık kontrolü (`gflow doctor`), yerel bir olay paketinden taslağı hazırlanan hata raporu (`gflow feedback`) ve S3, MinIO veya Google Cloud Storage'a çıktı.
 
 Yoldaki özellikler [#1367](https://github.com/ffroliva/gflow-cli/issues/1367) altında izlenir.
+
+## Windows, macOS veya Linux’ta gflow-cli nasıl kurulur?
+
+Sihirbazı içeren kararlı sürümlerde Google Flow CLI’ı `uv` ile yükleyip kurulumu başlatabilirsiniz.
+
+```bash
+uv tool install gflow-cli
+gflow setup
+```
+
+Chrome’da Google hesabınıza giriş yapabilir ve MCP üzerinden bağlamak istediğiniz yapay zekâ asistanlarını seçebilirsiniz. Her iki adımı da Enter tuşuyla atlayabilirsiniz. Kurulumu dilediğiniz zaman yeniden çalıştırabilirsiniz. Kurulum Flow kredisi harcamaz.
+
+uv yüklü değilse [son kararlı sürümün](https://github.com/ffroliva/gflow-cli/releases/latest) `INSTALL.md` dosyasındaki PowerShell veya Bash komutunu kullanın. Komut, betiği çalıştırmadan önce sağlama toplamını doğrular. Dosya veya `gflow setup` komutu yoksa aşağıdaki elle kurulum adımlarını izleyin.
+
+CI ortamında `gflow setup --non-interactive` yalnızca tanılama yapar. Çıkış kodu 33, `gflow doctor` komutunun eksik profil gibi kontrol edilmesi gereken bir durum bulduğunu gösterir. [Kurulum ve sorun giderme](https://ffroliva.github.io/gflow-cli/docs/installation/)
 
 ## Claude Code, Cursor veya Codex'i Google Flow'a nasıl bağlarım?
 
@@ -267,7 +309,7 @@ Her projenin kendi README dosyasından 2026-11-25 tarihinde karşılaştırılm�
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Yüzeyler | CLI ve MCP sunucusu (41 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
+| Yüzeyler | CLI ve MCP sunucusu (48 araç), eşlik CI'da zorunlu | MCP sunucusu, yerel web paneli | MCP sunucusu | CLI, MCP sunucusu (5 araç), OpenAI uyumlu REST API | CLI | Chrome uzantısı, yerel REST API, panolar |
 | Kurulum | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, ikili dosyalar | klon, `pip install -e`, paketlenmemiş Chrome uzantısı, köprü süreci | npm | git clone, paketlenmemiş uzantıyı yükleme |
 | Resmî MCP Kayıt Defteri | Evet | — | — | — | MCP yok | MCP yok |
 | HTTP üzerinden MCP | Evet (`gflow serve`) | — | — | SSE (kendi `docs/MCP_GUIDE.md` belgesine göre) | MCP yok | MCP yok |

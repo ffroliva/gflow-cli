@@ -15,7 +15,7 @@ import pytest
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import MCPError
-from mcp.types import MISSING_REQUIRED_CLIENT_CAPABILITY
+from mcp.types import METHOD_NOT_FOUND, MISSING_REQUIRED_CLIENT_CAPABILITY
 from pydantic import TypeAdapter
 
 from tests.e2e.test_mcp_tool_refusal_e2e import MAKE_PROFILE, SRC
@@ -27,8 +27,11 @@ pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 async def _task_call(client: Client, method: str, task_id: str) -> dict[str, Any]:
     session = client._session  # pyright: ignore[reportPrivateUsage]
     assert session is not None
+    params: dict[str, Any] = {"taskId": task_id}
+    if method == "tasks/update":
+        params["inputResponses"] = {}
     return await session.send_request(
-        _Raw(method=method, params={"taskId": task_id}), TypeAdapter(dict[str, Any])
+        _Raw(method=method, params=params), TypeAdapter(dict[str, Any])
     )
 
 
@@ -61,6 +64,11 @@ async def test_a_background_job_is_a_task_only_for_a_client_that_declares_tasks(
         assert not reply.is_error, reply
         assert reply.structured_content is not None
         task_id = reply.structured_content["task_id"]
+        with pytest.raises(MCPError) as update:
+            await _task_call(client, "tasks/update", task_id)
+        assert update.value.code == (
+            METHOD_NOT_FOUND if declares else MISSING_REQUIRED_CLIENT_CAPABILITY
+        )
         if not declares:
             assert seen == []
             with pytest.raises(MCPError) as refused:

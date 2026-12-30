@@ -44,6 +44,7 @@ def test_an_mcp_server_process_never_logs_an_httpx_request_url(
     finally:
         httpx_logger.setLevel(clamped)
     caplog.clear()
+    capsys.readouterr()  # the control wrote the URL to stderr too
 
     _request()
 

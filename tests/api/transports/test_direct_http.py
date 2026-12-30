@@ -90,7 +90,7 @@ def test_direct_can_serve_excluded_shapes(kwargs: dict[str, object]) -> None:
     assert direct_can_serve(req) is False
 
 
-@pytest.mark.parametrize("model", [Model.HARBOR_SEAL, Model.GEM_PIX_2, Model.BELUGA_THINKING_MED])
+@pytest.mark.parametrize("model", [Model.HARBOR_SEAL, Model.GEM_PIX_2])
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -106,6 +106,27 @@ def test_new_models_with_an_unmeasured_slot_route_to_the_ui(
     model: Model, kwargs: dict[str, object]
 ) -> None:
     assert direct_can_serve(GenerateImageRequest(prompt="x", model=model, **kwargs)) is False
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"count": 2},
+        {"aspect": Aspect.LANDSCAPE_THREE_TWO},
+        # uncaptioned multi-ref is unmeasured (#1906)
+        {"refs": (ImageRef(name="r"), ImageRef(name="s"))},
+        {"refs": tuple(ImageRef(name=f"r{i}", display_name=f"c{i}") for i in range(6))},
+        {"reference_entities": ("entity-1",), "reference_entity_names": ("Alice",)},
+        {"reference_entity_names": ("Alice",)},
+    ],
+)
+def test_nano3_with_an_unmeasured_slot_routes_to_the_ui(kwargs: dict[str, object]) -> None:
+    assert (
+        direct_can_serve(
+            GenerateImageRequest(prompt="x", model=Model.BELUGA_THINKING_MED, **kwargs)
+        )
+        is False
+    )
 
 
 def test_ogiz0b_reply_images_success() -> None:
@@ -1279,11 +1300,10 @@ def test_agentic_ui_mode_is_not_served() -> None:
     assert direct_can_serve(GenerateImageRequest(prompt="x", ui_mode=UiMode.AGENTIC)) is False
 
 
-def test_a_catalogued_reference_keeps_the_ui_path() -> None:
-    """A catalogued ref (it carries local_path) may be stale: the UI proves it still exists
-    before submit and refuses at $0; a direct POST cannot (fresh review, 2026-11-23)."""
+def test_a_catalogued_reference_with_its_local_file_goes_direct() -> None:
+    """A stale one is safe: Flow answers NOT_FOUND and makes no image (#933)."""
     ref = replace(_IN_PROJECT, local_path="face.png", local_sha256="0" * 64)
-    assert direct_can_serve(GenerateImageRequest(prompt="x", refs=(ref,))) is False
+    assert direct_can_serve(GenerateImageRequest(prompt="x", refs=(ref,))) is True
 
 
 @pytest.mark.asyncio
@@ -2032,6 +2052,14 @@ def test_direct_only_is_a_measured_shape_with_an_out_of_project_reference() -> N
     # An uncaptioned in-project ref: the composer refuses it, so direct is its only route.
     bare = ImageRef("m-bare", in_project=True)
     assert direct_only(GenerateImageRequest(prompt="x", refs=(bare,))) is True
+    whitespace = replace(bare, display_name=" \t ")
+    assert (
+        direct_only(
+            GenerateImageRequest(prompt="x", model=Model.BELUGA_THINKING_MED, refs=(whitespace,))
+        )
+        is True
+    )
+    assert direct_only(GenerateImageRequest(prompt="x", refs=(whitespace,))) is False
 
 
 def test_direct_only_refusal_names_the_cause_except_on_labs() -> None:

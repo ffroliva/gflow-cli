@@ -81,6 +81,13 @@ from gflow_cli.mcp.generation_params import resolve_i2v_frame_ref as _resolve_i2
 from gflow_cli.mcp.generation_params import task_output_assets as _task_output_assets
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
+from gflow_cli.mcp.idempotency import (
+    IdempotencyKeyParam,
+    enqueue_or_replay,
+    is_new_task,
+    pending_if_unfinished,
+    task_id_for,
+)
 from gflow_cli.mcp.out_file import OutFileParam, checked_input, checked_refs, confine_to_output_dir
 from gflow_cli.mcp.rate_limit import _TokenBucket  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.mcp.server import no_spend_active, server
@@ -99,17 +106,18 @@ from gflow_cli.services.provider_media import refuse_provider_media, validate_pa
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker, with_browser_visibility
-from gflow_cli.worker.queue import QueueRepository, QueueTask, mark_interrupted
+from gflow_cli.worker.input_integrity import input_digests
+from gflow_cli.worker.queue import QueueRepository, QueueTask, recover_task
 
 log = structlog.get_logger()
 
 # #481: a schema description, not a docstring ``Args:`` entry — the docstring never
 # reaches ``tools/list``.
 _WAIT_DESCRIPTION = (
-    "true (default): run the generation inside this call and return the finished "
+    "true (default) runs a new generation inside this call and returns the finished "
     "result. The call stays open for the whole generation, minutes for a video, which "
     "can outlast an MCP client's tool timeout; raise that timeout, or use false. "
-    "false: return {status: 'pending', task_id} at once and run the job in the "
+    "false returns {status: 'pending', task_id} for a new job and runs it in the "
     "background of this server process. A client that declares the SEP-2663 Tasks extension "
     "polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is "
     "a task instead, {resultType: 'task', taskId}. While it runs the status is "
@@ -119,8 +127,8 @@ _WAIT_DESCRIPTION = (
     "tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet "
     "submitted to Flow stops before submitting and nothing is charged; once a gflow worker "
     "has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage "
-    "says which). gflow cancel <id> is the CLI twin. The job runs only while "
-    "this server runs: if the client closes the server, it is cancelled."
+    "says which). gflow cancel <id> is the CLI twin. Closing the server stops "
+    "the background work it is running."
 )
 _WaitParam = Annotated[bool, Field(description=_WAIT_DESCRIPTION)]
 
@@ -414,38 +422,59 @@ def _resolve_and_validate_profile(profile: str) -> str | dict[str, Any]:
     return resolved
 
 
-def _enqueue_generation_task(
+async def _enqueue_generation_task(
     *,
     profile: str,
     task_type: str,
     payload: dict[str, Any],
+    task_id: str,
+    sha256: str | None = None,
+    request_inputs: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Enqueue a generation task into generation_queue and return task handle immediately."""
+    """Enqueue a generation task into generation_queue and return its handle, or the 400.
+
+    ``sha256`` marks a caller-keyed task: when another call queued it first, ``status`` is
+    ``exists`` and nothing is written.
+    """
     settings = get_settings()
     db_path = settings.resolved_db_path()
-    task_id = str(uuid.uuid4())
 
+    # Short-lived connections, closed before the worker opens its own (one WAL writer).
     with DataStore.open(db_path) as store:
         data_repo = DataRepository(store)
-        profile_dir = settings.profile_subdir(profile)
-        data_repo.upsert_profile(profile, profile_dir)
-
+        # The profile FK must exist before the queue row.
+        data_repo.upsert_profile(profile, settings.profile_subdir(profile))
+        # Flow refs are resolved here; Gemini ids belong to its image use case.
         if payload.get("provider") != "gemini" and (
             ref_err := _resolve_payload_refs(data_repo, profile, payload, task_type)
         ):
             return ref_err
 
-        versioned_payload = dict(payload)
-        versioned_payload.setdefault("schema_version", codec.CURRENT_SCHEMA_VERSION)
-
-        QueueRepository(store).enqueue_task(
-            task_id=task_id,
-            profile_name=profile,
-            task_type=task_type,
-            payload=versioned_payload,
+    versioned_payload = dict(payload)
+    versioned_payload.setdefault("schema_version", codec.CURRENT_SCHEMA_VERSION)
+    inputs = await asyncio.to_thread(input_digests, payload)
+    # Catalog resolution may add files. Keep every digest from keying or manifest validation.
+    if any(
+        not digest or inputs.get(path) != digest
+        for expected in (request_inputs or {}, payload.get("input_sha256", {}))
+        for path, digest in expected.items()
+    ):
+        return _bad_param(
+            "Input File Changed",
+            "A local input changed or became unreadable before queueing. Nothing was sent.",
         )
+    versioned_payload["input_sha256"] = inputs
 
-    log.info("mcp.tool.task_enqueued", task_id=task_id, task_type=task_type)
+    with DataStore.open(db_path) as store:
+        repo = QueueRepository(store)
+        if sha256 is None:
+            repo.enqueue_task(task_id, profile, task_type, versioned_payload)
+        elif not repo.enqueue_once(
+            task_id, profile, task_type, versioned_payload | {"request_sha256": sha256}
+        ):
+            return {"status": "exists"}
+
+    log.info("mcp.tool.task_enqueued", task_id=task_id, task_type=task_type, profile=profile)
     return {
         "status": "pending",
         "task_id": task_id,
@@ -488,17 +517,10 @@ async def _run_detached(profile: str, task_id: str, db_path: Path) -> None:
 
 def _settle_unfinished(task_id: str, db_path: Path, reason: str) -> None:
     # Guarded like process_task's own handler: a DB fault here must never replace the
-    # cancellation or crash being handled. `only_from` leaves a row process_task settled.
+    # cancellation or crash being handled. Another server may have claimed a keyed job.
     try:
         with DataStore.open(db_path) as store:
-            repo = QueueRepository(store)
-            mark_interrupted(
-                repo,
-                task_id,
-                repo.read_checkpoint(task_id),
-                reason,
-                only_from=("pending", "processing"),
-            )
+            recover_task(QueueRepository(store), task_id, detached_reason=reason)
     except Exception as exc:
         log.warning("mcp.task.settle_failed", task_id=task_id, error_class=type(exc).__name__)
 
@@ -614,22 +636,33 @@ async def _run_generation_task(
     task_type: str,
     payload: dict[str, Any],
     wait: bool = True,
+    idempotency_key: str | None = None,
 ) -> dict[str, Any]:
-    """Enqueue a generation task and either return handle immediately or wait for completion."""
+    """Enqueue a generation task and either return handle immediately or wait for completion.
+
+    With ``idempotency_key``, an earlier call with the same key decides instead (#2238).
+    """
     visibility = _browser_visibility(payload.pop("browser_visibility", None))
     if isinstance(visibility, dict):
         return visibility
     if visibility is not None:
         payload["browser_visibility"] = visibility
-    if not wait:
-        handle = _enqueue_generation_task(
-            profile=profile,
-            task_type=task_type,
-            payload=payload,
+    db_path = get_settings().resolved_db_path()
+    task_id = str(uuid.uuid4()) if idempotency_key is None else task_id_for(idempotency_key)
+    enqueue = functools.partial(
+        _enqueue_generation_task,
+        profile=profile,
+        task_type=task_type,
+        payload=payload,
+        task_id=task_id,
+    )
+    if idempotency_key is not None:
+        enqueue = functools.partial(
+            enqueue_or_replay, enqueue, idempotency_key, db_path=db_path, wait=wait
         )
-        if handle.get("status") == "pending":
-            db_path = get_settings().resolved_db_path()
-            task_id = handle["task_id"]
+    if not wait:
+        handle = await enqueue()
+        if is_new_task(handle):
             detach(
                 task_id,
                 _run_detached(profile, task_id, db_path),
@@ -637,51 +670,16 @@ async def _run_generation_task(
             )
         return handle
 
-    settings = get_settings()
-    db_path = settings.resolved_db_path()
-
-    task_id = str(uuid.uuid4())
-
     try:
-        # 1. Enqueue the task (short-lived connection, closed before the worker
-        #    opens its own — WAL allows a single writer at a time).
-        with DataStore.open(db_path) as store:
-            data_repo = DataRepository(store)
-
-            # Ensure the profile FK exists before inserting the queue row.
-            profile_dir = settings.profile_subdir(profile)
-            data_repo.upsert_profile(profile, profile_dir)
-
-            # Flow refs are resolved here; Gemini ids belong to its image use case.
-            if payload.get("provider") != "gemini" and (
-                ref_err := _resolve_payload_refs(data_repo, profile, payload, task_type)
-            ):
-                return ref_err
-
-            # Task C2: stamp the current queue schema version onto every
-            # freshly built payload at the enqueue site (additive, top-level —
-            # setdefault so it never overwrites a version already present).
-            # Encoding is centralized here; decoding is centralized at
-            # claim/execution.
-            versioned_payload = dict(payload)
-            versioned_payload.setdefault("schema_version", codec.CURRENT_SCHEMA_VERSION)
-
-            QueueRepository(store).enqueue_task(
-                task_id=task_id,
-                profile_name=profile,
-                task_type=task_type,
-                payload=versioned_payload,
-            )
-
-        log.info(
-            "mcp.tool.task_enqueued",
-            task_id=task_id,
-            task_type=task_type,
-            profile=profile,
-        )
-
+        handle = await enqueue()
+        if not is_new_task(handle):
+            return handle
         await _execute_claimed(profile, task_id, db_path)
-        return task_payload(profile, task_id, db_path)
+        reply = task_payload(profile, task_id, db_path)
+        # A repeat of a keyed call, in another process, may have claimed the row first.
+        return (
+            reply if idempotency_key is None else pending_if_unfinished(reply, task_type=task_type)
+        )
 
     except GFlowError as exc:
         log.error("mcp.tool.gflow_error", task_id=task_id, error=str(exc))
@@ -992,9 +990,9 @@ def _build_video_media_inputs(
         "A video clip is not a reference: to edit a clip with reference images, call "
         "gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]). "
         "max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. "
-        "Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit on the UI "
-        "path and aborts before spending credits if unreachable (the direct path has no "
-        "editor); 'agentic' is not supported for video. "
+        "ui_mode 'auto' and 'classic' allow direct HTTP. The labs.google UI requires the "
+        "classic editor. UI recovery on flow.google.com can leave Agent off. "
+        "Explicit ui_mode 'agentic' returns 400. "
         "out_file, if given, must resolve inside the configured output directory. "
         "Text-to-video and start-frame image-to-video at measured model keys go over direct "
         "HTTP with a headless browser that only mints the reCAPTCHA token; a refusal Flow "
@@ -1034,6 +1032,7 @@ async def gflow_generate_video(  # NOSONAR
     out_file: OutFileParam = None,
     wait: _WaitParam = True,
     browser_visibility: BrowserVisibilityParam = None,
+    idempotency_key: IdempotencyKeyParam = None,
 ) -> dict[str, Any]:
     """Generate a video via Google Flow's Veo.
 
@@ -1128,6 +1127,8 @@ async def gflow_generate_video(  # NOSONAR
         browser_visibility: Browser window policy for this job (mirrors the CLI
             ``--browser-visibility``; overrides ``GFLOW_CLI_BROWSER_VISIBILITY``): 'auto',
             'headless' or 'headed', case-insensitive; any other value is a 400.
+        idempotency_key: Your unique text for this one generation; repeating the call with it
+            never starts a second one (see the tool schema).
         **kwargs: Additional optional keyword arguments such as ``project_name``.
 
     Returns:
@@ -1267,7 +1268,11 @@ async def gflow_generate_video(  # NOSONAR
 
     # task_type matches the mode ("t2v", "i2v", "r2v")
     result = await _run_generation_task(
-        profile=resolved_profile, task_type=mode, payload=payload, wait=wait
+        profile=resolved_profile,
+        task_type=mode,
+        payload=payload,
+        wait=wait,
+        idempotency_key=idempotency_key,
     )
 
     # Annotate the result with the original request parameters for context.
@@ -1770,6 +1775,9 @@ async def _run_upscale_tool(
         )
     except ValueError as exc:
         return _bad_param("Invalid out_dir", str(exc))
+    if scale_label in ("4k", "8k") and not await _rate_limiter.acquire():  # these can spend
+        log.warning("mcp.tool.rate_limited", tool=f"gflow_upscale_{kind}")
+        return _rate_limited_envelope()
     from datetime import date
 
     out_path = (

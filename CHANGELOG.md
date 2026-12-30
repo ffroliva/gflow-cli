@@ -7,6 +7,152 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.125.0] — 2026-12-30
+
+### Added
+
+- **`idempotency_key` on the MCP generation tools (#2238).** A client that repeats
+  `gflow_generate_image`, `gflow_generate_video`, `gflow_extend_video` or `gflow_edit_video` with the
+  same key gets the recorded outcome and `idempotent_replay: true`, and no second generation is
+  submitted. The same key with other arguments is refused. It holds across processes that share one
+  `GFLOW_CLI_HOME`, and a job whose process died after its submit is never sent again. The parameter
+  is optional and calls without it behave as before; the CLI has no equivalent yet. Measured on
+  Flow with `gflow_generate_image`; the three video tools are measured offline only.
+- **Guided installation and `gflow setup`.** Bash and PowerShell installers bootstrap
+  uv and the CLI, and offer to upgrade an older one. The wizard offers Chrome sign-in
+  and assistant selection, then runs
+  diagnostics. Use `gflow setup --non-interactive` for diagnostics without prompts.
+- **Flow project collections (folders) over the wire (`gflow collection` & MCP twins, 0 credits).**
+  Added `gflow collection list|create|move|rename|delete` and matching credit-free MCP tools
+  (`gflow_list_collections`, `gflow_create_collection`, `gflow_move_to_collection`,
+  `gflow_rename_collection`, `gflow_delete_collection`) backed by Flow's `batchexecute` RPCs
+  (`Zzl0ze`, `Uxbujd`, `O2COMe`, `cz8Z4b`, `pGCYOe` with `collection_id` mask), with automatic
+  headless page-evaluation fallback when direct HTTP is unavailable. `create` supports idempotent
+  nested slash paths (`World/Locs/Area/Assets`). `delete` asks for confirmation in a terminal,
+  requires `--yes` otherwise, and requires `confirm=true` over MCP. A collection is named by its
+  UUID or its full path from the project root. Each write waits until Flow's listing shows it (about
+  10 s; about 45 s at most, then `listing_pending`), so repeating a `create` does not make a second folder.
+- **Automatic collection routing on image generation (`--collection` / `collection`).**
+  Single-prompt `gflow image t2i`, `gflow image i2i`, `gflow image generate`, and MCP
+  `gflow_generate_image` accept an optional collection UUID or slash path and move all generated
+  images into that folder after completion (creating missing path segments automatically; refused
+  for `provider=gemini` and async `wait=false`).
+- **Local folders follow collections.** Images generated with `--collection` / `collection` are saved
+  under `<output dir>/<collection path>/`, and `collection move` / `rename` move them and update the
+  catalog. Explicit output paths win, nothing is overwritten or written outside the output
+  directory. Sibling titles that would share a folder get an id suffix, and a note names any folder
+  that differs from its title.
+- **Out-of-sync flag.** An item deleted in Flow keeps its local file and is flagged, shown by
+  `collection list`, `data list images|videos`, `data media`, `gflow_list_collections` and
+  `gflow_show_media`. Browser deletions are noticed by `collection list` and `data sync`, which now
+  also reads projects with downloaded files. Nothing is deleted.
+- **`gflow image upload --collection` and MCP `gflow_upload_image`** upload an image into a
+  collection; uploading a flagged file again clears its flag.
+- **Read-only local video seam finder (`gflow video seam` / `gflow_video_seam`) (#2171).**
+  Samples the end of `CLIP_A` and start of `CLIP_B` at 96×54 grayscale (default `24` fps) and
+  reports `cut_a`, `cut_b`, `drift`, `score`, and `nominal_score` using normalized-intensity and
+  gradient-magnitude MAD. Uses PyAV from the `[chain]` extra (optional NumPy acceleration with a
+  pure-Python fallback), leaves `video assemble` unchanged, spends 0 credits, and fails with
+  `VideoAssemblyError` (`charged="no"`) when `score > --max-score`.
+- **Opt-in `--timings` word-level sidecar (`words/1`) for `gflow voice tts` (`gflow_voice_tts`) (#2102).**
+  Writes `<out-file>.words.json` alongside the audio and adds `timings_path` to `--json` output.
+  Edge and ElevenLabs provide native timings and require PyAV (`[chain]`) to measure MP3
+  duration. Gemini bills for synthesis, saves the audio and returns a `ConfigurationError`
+  because it does not provide timings. An existing sidecar is refused before
+  synthesis (except an empty file older than 60 s, cleared like `--out-file`).
+
+### Changed
+
+- **`nano3` can use direct HTTP at all five classic aspect ratios.** On `flow.google.com`,
+  the CLI and MCP can request one image at `9:16`, `16:9`, `1:1`, `4:3` or `3:4` using
+  text alone or one or two distinct, captioned references from the same project.
+  The previous shapes still work, including one foreign or uncaptioned reference at
+  `9:16` and two to five distinct captioned references at `3:4`. Local `nano3` files
+  still launch a headed browser under `auto`. A qualifying request can go direct after upload.
+  Contributor measurements cover the twelve new combinations. Each used zero Veo credits
+  and counted toward the daily image quota. Explicit resolution, thinking level, characters
+  and dropdown-only aspects still require the composer.
+- **`image i2i` uses the requested count when choosing how to launch the browser.**
+  With `--count` above 1 and a project image reference, `nano3` and `nano2-lite`
+  start headed under `auto`, avoiding an extra browser launch.
+- **`gflow auth renew -o id` sends preflight refusal text to stderr**, leaving stdout empty for scripts.
+- **Collection CLI profile setup errors use the typed preflight output.** `collection list`,
+  `create`, `move`, `rename` and `delete` now exit 2 with `charged: no` when no profile exists
+  or multiple profiles have no default. With `-o id`, profile setup errors go to stderr so
+  scripts receive no ID on failure. See the [collection setup steps](docs/USAGE.md#gflow-collection).
+- **Ambiguous character mentions now stop with exit 11.** If two character names
+  such as `İ` and `i̇` match the same span after lowercasing, gflow reports the
+  ambiguity instead of silently choosing one. A character still takes
+  priority over media matching the same span.
+- **`media trash` and `media restore` stop with exit 11 when Flow has not listed a cataloged image
+  yet.** They wait up to about 45 s for a new upload, send nothing and charge nothing. Run the command
+  again in a minute.
+- **Composite SVG shadow filters now map to PowerPoint outer shadows in `gflow image pptx` (#2120).**
+  Composite outer-shadow graphs that place `SourceGraphic` over a flood-coloured, blurred,
+  optionally offset `SourceAlpha` (via `feMerge` or `feComposite operator="over"`) now emit
+  `<a:outerShdw>` on both vector shapes and `<image>` layers. Single `feDropShadow` filters
+  use the SVG defaults for omitted offsets and blur. Unsupported filters, explicit filter
+  bounds and invalid shadow coordinates are counted under `degraded.filter`.
+
+- **Ambiguous duration or output count controls now stop the run with exit 23 (#2333).** If several
+  controls on `flow.google.com` match the requested value, gflow stops before submission.
+- **`gflow auth renew --json` (and `-o json`) emits typed preflight JSON errors when no profile can be resolved (#601).**
+  Without `--profile` or `--all`, running with no saved profiles or with several profiles and no
+  default now emits the standard `no-profile` or `no-default-profile` JSON error envelope and exits
+  `2` instead of printing plain text. Plain-text output, `--all`, explicit `--profile` result rows,
+  and mutual-exclusion errors are unchanged.
+- **MCP `tasks/update` reports a missing Tasks capability (#1105).** Initialized clients
+  that omit the extension now receive `-32021`, as they do for `tasks/get` and `tasks/cancel`.
+  gflow does not request task input, so clients that declare Tasks still receive `-32601`.
+
+- **Flow Music is described in the architecture guide (#1539).** `docs/ARCHITECTURE.md` covers its
+  separate sign-in, request sequence and design decisions. `docs/USAGE.md` states that songs are
+  instrumental only and that `--max-credits` estimates each Flow Music
+  song at 5 credits.
+
+### Security
+
+- **A release is published only from a tag signed by a listed key.** The release workflow used to
+  look for the words `BEGIN SSH SIGNATURE`, which any key, or no valid signature at all, satisfied:
+  59 of the 160 existing `v*` tags, all v0.48.0 or older, do not verify. It now checks the signature
+  against `.github/allowed_signers`, read from `develop`. Published packages are unchanged.
+- **An MCP job refuses a local file that was replaced while it waited.** The file was checked when
+  the tool was called and opened later, so another program could swap it in between. The job now
+  carries the SHA-256 of each file and fails with exit 11, `charged: no`, before any browser or
+  provider call. Jobs queued by an older version still run.
+- **Logs are scrubbed of credentials as a last step, whichever part of gflow wrote them.** Until now
+  each call site had to do it. The rules also gained bare Google access and refresh tokens, Basic
+  authorization, OpenAI-style, ElevenLabs and AWS keys, JWTs, cookie-jar entries and values named
+  `token`, `api_key`, `password` or `secret`; they apply to saved error details too.
+
+### Fixed
+
+- **`gflow serve` warns when it listens beyond this machine**, because it does not encrypt the
+  bearer token. `docs/MCP.md` explains an SSH tunnel and a TLS proxy.
+- **The MCP rate limit covers every tool that spends Flow or ElevenLabs credits.**
+  `gflow_movie_run` and the `4k`/`8k` upscales
+  skipped it, although the documentation said all spending tools were limited. They now answer
+  `status: "rate_limited"` when the bucket is empty.
+- **`media trash` and `media restore` (and the MCP twins) work on uploaded images.** Flow takes an
+  item id, which the catalog does not hold for an upload, so Flow refused the media id with `code=5`.
+  gflow now reads the item id from the project's listing, also for an id the catalog does not know.
+- **`--duration` on right-to-left Flow pages (#2333).** The slider now moves up from its minimum in
+  either reading direction. Duration and count checks recognise Arabic and Persian digits and
+  leading direction marks. Measured on the settings only: a finished video and a page that shows
+  Arabic-Indic digits are not measured, so #2333 stays open.
+- **`image i2i --ref` sends an image of the project directly by its media id, also when its local file
+  is kept.** It went through Flow's composer, whose picker lists only images outside every
+  collection, so an image inside one stopped with exit 32. This holds for `nano2` at the five common
+  aspects and, at 9:16 with count 1, for `nano3` and `nano2-lite`; several local `--ref` files in a
+  measured shape are sent the same way. If Flow no longer has the image, its file is uploaded again.
+- **`gflow audio generate` points at the plan on a `paid_plan_required` refusal.** The hint said to
+  check the sound's prompt, seconds and influence. The exit code stays 11.
+- **`video i2v` says how to use a start or end frame that is inside a collection.** Flow offers only
+  images outside every collection as a frame. The refusal (exit 32, nothing charged) now names the
+  command that moves the image to the project root.
+- **Prompt mentions match the longest text typed.** Without the catalog, a space
+  after `@` no longer causes the final letter of the name to appear twice.
+
 ## [0.124.0] — 2026-12-27
 
 ### Added
@@ -9791,7 +9937,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.124.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.125.0...HEAD
+[0.125.0]: https://github.com/ffroliva/gflow-cli/compare/v0.124.0...v0.125.0
 [0.124.0]: https://github.com/ffroliva/gflow-cli/compare/v0.123.0...v0.124.0
 [0.123.0]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...v0.123.0
 [0.122.0]: https://github.com/ffroliva/gflow-cli/compare/v0.121.0...v0.122.0

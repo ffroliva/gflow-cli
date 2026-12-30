@@ -13,11 +13,11 @@ All rows below describe the default, `GFLOW_CLI_BROWSER_VISIBILITY=auto`.
 
 ## Headless (direct HTTP, the browser only mints the token)
 
-| Command | Browser mode in v0.124.0 | Why |
+| Command | Browser mode in v0.125.0 | Why |
 |---|---|---|
-| `image t2i` | headless | Text-to-image with `nano2` (the 5 measured direct aspects: 9:16, 16:9, 1:1, 4:3, 3:4; count 1-4), or `nano2-lite` / `nano3` at 9:16, count 1, no reference; no `--thinking-level` or `--resolution`: the measured image shapes (the 9 aspect-dropdown ratios route via Flow's headed UI; an explicit `--resolution` 1k/2k, `nano3` only, also takes the UI and runs headed under `auto`, because a direct request carrying it is not measured, #1985) |
+| `image t2i` | headless | Text-to-image with `nano2` (the 5 measured direct aspects: 9:16, 16:9, 1:1, 4:3, 3:4; count 1-4), `nano3` (the 5 measured direct aspects, count 1), or `nano2-lite` (9:16, count 1), no reference; no `--thinking-level` or `--resolution`: the measured image shapes (the 9 aspect-dropdown ratios route via Flow's headed UI; an explicit `--resolution` 1k/2k, `nano3` only, also takes the UI and runs headed under `auto`, because a direct request carrying it is not measured, #1985) |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
-| `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept), the same with `nano3` as 2 to 5 at 3:4; with `nano2-lite` / `nano3`, one image from another project or an uncaptioned one of this project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` or `--resolution`, and only at the five measured aspects |
+| `image i2i` | headless | The measured uploaded-UUID reference shapes ([DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1); with `nano3` (count 1), one image (in-project or cross-project, captioned or not) at 9:16, one captioned in-project image at 16:9, 1:1, 4:3, or 3:4, 2 to 5 distinct captioned images (including cross-project) at 3:4, or 2 distinct captioned in-project images at 9:16, 16:9, 1:1, or 4:3; with `nano2-lite`, one image of this or another project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (`nano2`, count 1-4); none with `--thinking-level` or `--resolution`, and only at the five classic measured aspects. Raw local `--ref` files follow the `image i2i --ref` row below |
 | `run` | per row | Each image row routes on its own shape; a row with a `"ref"` or a character takes the UI path, and a run with any UI row launches headed for the whole run |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`, 9:16 or 16:9, count 1: the measured text-to-video key. With no `--model`, the key is built from the model selected in the account's Flow settings, and the command goes direct when that selection forms a measured key; an explicit `--duration` or `--resolution` that no measured key carries (for example `--resolution 720p`) takes the headed UI path from the start |
 | `video i2v` | headless | A **local** start frame, 9:16, the default model (Veo 3.1 Lite) or `--model veo-lite`, no `--duration` / `--resolution`: the measured image-to-video key. A JPEG whose EXIF orientation is a quarter turn (a phone photo taken upright) takes the UI path |
@@ -41,7 +41,7 @@ browser has been measured, so `auto` runs them headless.
 |---|---|---|
 | `video extend` | headless on `flow.google.com`; headed on labs.google | Drives Flow's Extend control. A billed extend in a headless browser completed, with Flow's own quote read and enforced by `--max-credits` ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The labs.google path is unmeasured. `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed |
 | `media trash` | none or headless | Sends Flow's trash mutation (`pGCYOe`) with no browser when the direct read is on and available (`GFLOW_CLI_WIRE_READS`; skipped while a proxy is configured); otherwise sends it from a flow.google.com page, which clicks nothing and was measured headless, trash and restore 2/2 in each mode ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Also `media restore`. `GFLOW_CLI_TRANSPORT=ui_automation` keeps the page fallback headed |
-| `image i2i --ref` | headless with one local file | When the only reference is a local file, `--project` names an existing project, and, with each file in the shape an upload produces (one in-project reference), the request would go direct (for example `nano2`), the browser starts headless: a new file is uploaded and generated directly, and a file the catalog already holds in the project is attached through Flow's UI in that headless browser. Two quota runs of the UI attach matched a headed control ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Two or more files, a UUID reference or a character beside the file, a new project, an unmeasured model, or another reason for the UI keeps it headed. `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed |
+| `image i2i --ref` | headless for one qualifying `nano2` file | Under `auto`, the browser starts headless when the only reference is one local file, `--model nano2` is in effect, `--project` names an existing project and the post-upload request qualifies for direct HTTP ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Other local-file requests launch headed, including `nano3`. The upload or a reused in-project image can supply the ID for direct HTTP in that same browser session. `GFLOW_CLI_TRANSPORT=ui_automation` keeps the browser headed. |
 | `image upload --project` | headless into an existing project | Uploads with the same `maseQ` write a local `image i2i --ref` file takes (its reCAPTCHA token minted in the browser), and falls back to that measured headless UI upload when the direct write cannot start; it follows the `image i2i --ref` row by decision ([#1200](https://github.com/ffroliva/gflow-cli/issues/1200)). Without `--project` (or `GFLOW_CLI_PROJECT`) the new project is created through Flow's UI and the run stays headed. `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed |
 | `video upscale --scale 720p` (menu) | headless on `flow.google.com` | A clip the direct row does not cover (not catalogued and not named by the project listing, or the direct read unavailable) drives the video's download menu; 720p and the 270p GIF (`--scale 270p`) each ran twice in a headless browser matching a headed control, 0 credits, including on an account that was refusing headless image upscales at the time ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). `GFLOW_CLI_TRANSPORT=ui_automation` or an explicit `GFLOW_CLI_FLOW_HOST=labs.google` keeps it headed |
 | `video upscale --scale 4k` (menu) | headless on `flow.google.com` (not measured) | A clip the direct row does not cover, a capped 4K, or a 4K Flow refused over direct HTTP. Ultra only, so not measured: it follows the measured video download-menu path by an explicit decision ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). It spends credits on the click, and a failure after the click is never retried. `--browser-visibility headed` shows the window |
@@ -51,7 +51,7 @@ browser has been measured, so `auto` runs them headless.
 
 ## Headed (Flow's UI)
 
-| Command | Browser mode in v0.124.0 | Why |
+| Command | Browser mode in v0.125.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `auth accept-upload-terms` | headed | The account owner records Flow's video upload terms once per profile, in a terminal; headless persistence of the value is unmeasured |
@@ -83,9 +83,10 @@ These conditions also send a request that would otherwise go direct to the heade
 
 ## No browser
 
-| Command | Browser mode in v0.124.0 | Why |
+| Command | Browser mode in v0.125.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
+| `video seam` | none | Local video analysis |
 | `video captions` | none | Local ffmpeg processing |
 | `image pptx` | none | Local SVG to PowerPoint conversion |
 | `video transcribe` | none | Calls the configured transcription endpoint |
@@ -104,6 +105,8 @@ These conditions also send a request that would otherwise go direct to the heade
 | `reconcile` | none | Reads the job's Flow project (`Zzl0ze`) directly to settle a queued job whose outcome is unknown ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)); there is no browser fallback |
 | `auth renew` | none or headless | Refreshes saved sessions headlessly, with no sign-in |
 | `credits user` | none or headless | Read directly when the saved session is accepted; otherwise in the profile's browser (also `credits list`) |
+| `collection list` | none or headless | Uses the direct read when available; otherwise a headless flow.google.com page. Also `create`, `move`, `rename` and `delete`; making a new folder (`create`, `move --create-if-missing`) uses the headless page unless `GFLOW_CLI_WIRE_WRITES=1` and the direct write is available |
+| `setup` | none, or headed for sign-in | Diagnostics open no window; choosing Chrome sign-in opens one |
 | `video upscale` | none, else as above | With the direct read on (`GFLOW_CLI_WIRE_READS`; skipped while a proxy is configured), `--scale 270p` (the GIF, `QZasKb`), `--scale 720p` of a 720p clip (the original, `as29s` and a download) and a 1080p, 720p or 4K export Flow already holds (`jwpduf`, `as29s`) are read with the profile's saved cookies and no browser; the result's `visibility` is `null`. Measured on two accounts, 0 credits (`scripts/dev/spike_upscale_browserless_reads.py`, [#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Anything that needs a token launches the browser as in the rows above; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides. A 4K of a clip the catalog lacks keeps the menu |
 
 ## The route rule

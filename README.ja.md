@@ -6,9 +6,33 @@
 
 # gflow (gflow-cli)：Google Flow の MCP サーバーとコマンドラインツール（Veo 3.1、Omni、Nano Banana）
 
-[English](README.md) | [简体中文](https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/develop/README.tr.md) | [Português (Brasil)](README.pt-BR.md) | **日本語** · **[ドキュメント](https://ffroliva.github.io/gflow-cli/docs/)**
+[English](README.md) | [简体中文](https://github.com/ffroliva/gflow-cli/blob/develop/README.zh-CN.md) | [Türkçe](https://github.com/ffroliva/gflow-cli/blob/develop/README.tr.md) | [Português (Brasil)](README.pt-BR.md) | **日本語** · **[ドキュメント](https://ffroliva.github.io/gflow-cli/docs/)**
 
 > **gflow（`gflow-cli`）は、[Google Flow](https://labs.google/fx/tools/flow) を自動化するオープンソースの MCP サーバーおよびコマンドラインツールです。** Claude Code、Claude Desktop、Cursor、Codex、VS Code、またはターミナルから、Veo 3.1 と Omni の動画、Nano Banana の画像を生成します。費用はご自身の Google アカウントの Flow クレジットから支払われます。`gflow` は Google Flow の CLI としても、Veo の MCP サーバーとしても利用できます。PyPI から `uv tool install gflow-cli` でインストールします（MIT、macOS、Windows、Linux）。
+
+## インストーラーを実行する
+
+[develop ブランチ](https://github.com/ffroliva/gflow-cli/tree/develop)のルートで [uv](https://docs.astral.sh/uv/getting-started/installation/) を使うと、今すぐ設定ウィザードを起動できます。
+
+```bash
+uv run --frozen gflow setup
+```
+
+この方法で MCP クライアントを接続した場合は、チェックアウト先と `.venv` をそのまま残してください。移動した場合は `uv sync` で環境を再作成し、クライアントの `gflow` サーバーのコマンドを `.venv/bin/gflow`（Windows では `.venv\Scripts\gflow.exe`）の新しい絶対パスに変更して、クライアントを再起動してください。セットアップは既存の設定を上書きしません。
+
+リポジトリのルートで、OS に合ったコマンドを実行してください。
+
+**Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
+
+```powershell
+.\install.ps1
+```
+
+**macOS / Linux · Bash** · [install.sh](https://github.com/ffroliva/gflow-cli/blob/develop/install.sh)
+
+```bash
+bash ./install.sh
+```
 
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ffroliva-gflow-cli-9b16404d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ffroliva-gflow-cli-9b16404d)
 
@@ -35,7 +59,7 @@
 
 **ヘッドレス**（直接 HTTP。ブラウザーは reCAPTCHA トークンの発行のみ）
 
-| コマンド | v0.124.0 でのブラウザーモード | 理由 |
+| コマンド | v0.125.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `image t2i` | headless | `nano2` で計測済みの 5 つの標準アスペクト比のいずれか（枚数 1-4）、または `nano2-lite` / `nano3` で 9:16、枚数 1、参照画像なしのテキストから画像の生成。`--thinking-level` は指定しないこと。これらが計測済みの画像リクエスト形式です（ドロップダウンの 9 つの比率は Flow のヘッド付き UI を使用） |
 | `image generate` | headless | `t2i` または `i2i` に解決され、解決後のコマンドと同じルールが適用されます |
@@ -68,7 +92,7 @@
 
 **ヘッド付き**（Flow の UI）
 
-| コマンド | v0.124.0 でのブラウザーモード | 理由 |
+| コマンド | v0.125.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `auth login` | headed | 対話型のサインインです。一度だけディスプレイが必要です |
 | `auth accept-upload-terms` | headed | アカウント所有者が、プロファイルごとに一度、ターミナルから Flow の動画アップロード規約への同意を記録します。ヘッドレスでこの値が保持されるかは未計測です |
@@ -92,9 +116,10 @@
 
 **ブラウザーなし**
 
-| コマンド | v0.124.0 でのブラウザーモード | 理由 |
+| コマンド | v0.125.0 でのブラウザーモード | 理由 |
 |---|---|---|
 | `video assemble` | none | ローカルの ffmpeg 処理 |
+| `video seam` | none | ローカルの動画解析 |
 | `video captions` | none | ローカルの ffmpeg 処理 |
 | `image pptx` | none | ローカルの SVG から PowerPoint への変換 |
 | `video transcribe` | none | 設定済みの文字起こしエンドポイントを呼び出します |
@@ -113,6 +138,8 @@
 | `reconcile` | none | ジョブの Flow プロジェクトを直接読み取り、結果が不明なキュー内ジョブを確定します（[#1199](https://github.com/ffroliva/gflow-cli/issues/1199)） |
 | `auth renew` | none または headless | サインインなしで、保存済みセッションをヘッドレスで更新します |
 | `credits user` | none または headless | 保存済みセッションが受け付けられる場合は直接読み取り、それ以外はプロファイルのブラウザーで読み取ります（`credits list` も同様） |
+| `collection list` | none または headless | 直接読み取りが利用できる場合はブラウザーなし、それ以外はヘッドレスの flow.google.com ページを使います。`create`、`move`、`rename`、`delete` も同様です。新しいフォルダーの作成（`create`、`move --create-if-missing`）は `GFLOW_CLI_WIRE_WRITES=1` を設定し、直接書き込みが利用できる場合を除き、ヘッドレスのページを使います |
+| `setup` | none、サインイン時は headed | 診断ではウィンドウを開きません。Chrome でのサインインを選ぶと開きます |
 | `video upscale` | none、それ以外は上記のとおり | 270p GIF、720p のオリジナル、Flow が既に保持している書き出しは、保存済みセッションで直接読み取ります。トークンが必要な処理はヘッドレスで実行し、読み取りに失敗した場合も同様です（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 
 Flow が異常なアクティビティとして拒否した直接送信は、新しいヘッドレスブラウザーから **1 回だけ**再試行します。2 回目の拒否は確定となり、ヘッド付きのウィンドウが開くのは `--browser-visibility headed`（または `GFLOW_CLI_BROWSER_VISIBILITY=headed`）を指定した場合のみです。Windows で計測済みで、macOS と Linux は未計測です。経路の決定ルールと、UI 経路が強制される条件は [BROWSER_MODES](https://ffroliva.github.io/gflow-cli/docs/BROWSER_MODES/) を参照してください。
@@ -126,7 +153,7 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 | | |
 |---|---|
 | **概要** | Google Flow 向けの CLI（`gflow`）と MCP サーバー（`gflow mcp run`、`gflow serve`）を兼ねる 1 つの Python パッケージ |
-| **エージェント向けの機能** | **41 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
+| **エージェント向けの機能** | **48 個の MCP ツール**に加えてリソースとプロンプトを、stdio と Streamable HTTP で提供。[公式 MCP Registry](https://registry.modelcontextprotocol.io/) に `io.github.ffroliva/gflow-cli` として掲載 |
 | **ターミナル向けの機能** | 型付きの終了コードを持つ 70 以上のコマンド。大半は `--json` 出力に対応し、`gflow --help --json` はエージェント向けにコマンドツリー全体を出力 |
 | **動画モデル** | Veo 3.1 Lite と Omni 1.2 Flash（最長 15 秒、参照画像は最大 7 枚） |
 | **画像モデル** | Nano Banana 2.1、Nano Banana 2 Lite、Nano Banana 3 |
@@ -146,6 +173,21 @@ Flow が異常なアクティビティとして拒否した直接送信は、新
 - **利用量とメディアの管理**：Veo クレジット残高（`gflow credits`）、ローカルのメディアカタログ（`gflow data`）、ヘルスチェック（`gflow doctor`）、ローカルのインシデントバンドルから作成するバグ報告の下書き（`gflow feedback`）、S3、MinIO、Google Cloud Storage への出力。
 
 今後の機能は [#1367](https://github.com/ffroliva/gflow-cli/issues/1367) で管理しています。
+
+## Windows、macOS、Linux に gflow-cli をインストールするには？
+
+ウィザードを含む安定版では、次のコマンドで Google Flow CLI をインストールしてセットアップできます。
+
+```bash
+uv tool install gflow-cli
+gflow setup
+```
+
+Chrome で Google にログインし、MCP で接続する AI アシスタントを選べます。どちらの手順も Enter キーでスキップできます。セットアップはいつでも再実行でき、Flow クレジットを消費しません。
+
+uv がない場合は、[最新の安定版](https://github.com/ffroliva/gflow-cli/releases/latest) の `INSTALL.md` を参照してください。PowerShell または Bash 用のコマンドは実行前にチェックサムを検証します。ファイルまたは `gflow setup` がない場合は、以下の手動手順に従ってください。
+
+CI では `gflow setup --non-interactive` で診断のみを実行します。終了コード 33 は、プロファイルがないなど、`gflow doctor` が確認の必要な項目を検出したことを示します。 [インストールとトラブルシューティング](https://ffroliva.github.io/gflow-cli/docs/installation/)
 
 ## Claude Code、Cursor、Codex を Google Flow に接続するには？
 
@@ -267,7 +309,7 @@ Omni 1.1 Flash、Veo 3.1 Fast、Veo 3.1 Quality、Nano Banana Pro、Imagen 4 は
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| 提供形態 | CLI と MCP サーバー（41 ツール）、両者の整合性を CI で強制 | MCP サーバー、ローカル Web パネル | MCP サーバー | CLI、MCP サーバー（ツール 5 個）、OpenAI 互換 REST API | CLI | Chrome 拡張機能、ローカル REST API、ダッシュボード |
+| 提供形態 | CLI と MCP サーバー（48 ツール）、両者の整合性を CI で強制 | MCP サーバー、ローカル Web パネル | MCP サーバー | CLI、MCP サーバー（ツール 5 個）、OpenAI 互換 REST API | CLI | Chrome 拡張機能、ローカル REST API、ダッシュボード |
 | インストール | `uv tool install gflow-cli`（PyPI） | git clone、npm ビルド | npm、バイナリ | クローン、`pip install -e`、パッケージ化されていない Chrome 拡張機能、ブリッジプロセス | npm | git clone、パッケージ化されていない拡張機能を読み込み |
 | 公式 MCP Registry | あり | — | — | — | MCP なし | MCP なし |
 | HTTP 経由の MCP | あり（`gflow serve`） | — | — | SSE（同プロジェクトの `docs/MCP_GUIDE.md` による） | MCP なし | MCP なし |

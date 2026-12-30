@@ -24,7 +24,15 @@ from gflow_cli.services.svg_pptx.geometry import (
     place_image,
     viewport_matrix,
 )
-from gflow_cli.services.svg_pptx.model import Box, Group, Node, Picture, Shape, ShapeKind
+from gflow_cli.services.svg_pptx.model import (
+    EMPTY_EFFECTS,
+    Box,
+    Group,
+    Node,
+    Picture,
+    Shape,
+    ShapeKind,
+)
 from gflow_cli.services.svg_pptx.parse import XLINK_HREF, local
 from gflow_cli.services.svg_pptx.ports import ImageSource
 from gflow_cli.services.svg_pptx.style import compute_style
@@ -56,7 +64,9 @@ _SKIP_TAGS = frozenset(
     }
 )
 # Elements whose filter becomes an outer shadow; elsewhere a filter is lost and counted.
-_SHADOWED_TAGS = frozenset({"rect", "circle", "ellipse", "line", "path", "polygon", "polyline"})
+_SHADOWED_TAGS = frozenset(
+    {"rect", "circle", "ellipse", "line", "path", "polygon", "polyline", "image"}
+)
 # Elements placed as a rotated box: a skew or mirror in their transform cannot be kept.
 _BOXED_TAGS = frozenset({"rect", "circle", "ellipse", "text", "image"})
 # Formats a deck can hold; any other decodable image is skipped as "unsupported-format".
@@ -263,13 +273,15 @@ class SlideBuilder:
         line = line_xml(self.ctx, style, (sx + sy) / 2)
         self.budget.spend_paint(len(fill) + len(line))
         self.ctx.report.shapes += 1
+        # A path's transformed control box and a stroke's overhang do not describe its filter input.
+        plain = geom is None and style.get("stroke", "none").strip().lower() == "none"
         return Shape(
             kind=kind,
             box=box,
             name=_name(el),
             fill_xml=fill,
             line_xml=line,
-            effect_xml=effect_xml(self.ctx, style),
+            effect_xml=effect_xml(self.ctx, style, m, bbox if plain else None),
             geometry_xml=geom,
             corner_ratio=corner_ratio,
         )
@@ -356,11 +368,18 @@ class SlideBuilder:
     def image(self, el: ET.Element, out: list[Node], m: Matrix, style: dict[str, str]) -> None:
         href = el.get("href") or el.get(XLINK_HREF) or ""
         loaded = self._load_image(href)
+        # SVG clips the filtered picture, including the shadow. PowerPoint cannot clip its effect.
+        clipped = style.get("clip-path", "").strip().lower() not in ("", "none")
+        filtered = style.get("filter", "").strip().lower() not in ("", "none")
+        if filtered and (isinstance(loaded, str) or clipped):
+            self.ctx.report.degraded["filter"] += 1
         if isinstance(loaded, str):
             self.ctx.report.skipped_images.append(loaded)
             return
         data, size = loaded
         placed, crop = place_image(el, size, self.viewport)
+        # Letterboxing leaves a gap between the picture and its SVG filter region.
+        bounds = placed[2:] if placed[2:] == (self._x(el, "width"), self._y(el, "height")) else None
         alpha = opacity(style.get("_opacity"))
         self._draw(
             out,
@@ -371,6 +390,7 @@ class SlideBuilder:
                 name=_name(el),
                 corner_adj=self._corner_adj(style, min(placed[2], placed[3])),
                 alpha_amt=alpha_amount(alpha),
+                effect_xml=EMPTY_EFFECTS if clipped else effect_xml(self.ctx, style, m, bounds),
             ),
         )
         self.ctx.report.pictures += 1

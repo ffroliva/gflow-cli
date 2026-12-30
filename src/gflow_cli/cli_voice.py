@@ -31,6 +31,7 @@ def tts_command(
     rate: str,
     pitch: str,
     max_credits: int | None = None,
+    timings: bool = False,
     as_json: bool = False,
     output_format: str = "table",
 ) -> None:
@@ -43,6 +44,7 @@ def tts_command(
         rate=rate,
         pitch=pitch,
         max_credits=max_credits,
+        timings=timings,
         as_json=as_json,
         output_format=output_format,
         cli_command="voice tts",

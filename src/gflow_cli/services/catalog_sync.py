@@ -37,6 +37,7 @@ import structlog
 
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.config import parse_jitter_range
+from gflow_cli.data.repository import ProjectWork
 from gflow_cli.errors import (
     AuthExpiredError,
     ConfigurationError,
@@ -44,6 +45,7 @@ from gflow_cli.errors import (
     WafRejectionError,
     free_read,
 )
+from gflow_cli.services import collection_mirror
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -111,6 +113,7 @@ class ListingParse:
     present: frozenset[str]
     complete: bool
     dropped: int
+    archived: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -129,6 +132,8 @@ class SyncSummary:
     projects_gone: int = 0
     #: Projects with absent rows whose listing was not known complete, so no ghost marks.
     incomplete_projects: int = 0
+    #: Projects with downloads that ``--max-projects`` left unchecked for deletions.
+    downloaded_unchecked: int = 0
 
 
 def _has_pagination_marker(node: Any, depth: int = 0) -> bool:
@@ -308,6 +313,7 @@ def parse_project_contents(frame: Any) -> ListingParse:
         raise ValueError(msg)
     names: dict[str, str] = {}
     present: set[str] = set()
+    archived: set[str] = set()
     dropped = 0
     for raw in cast("list[Any]", slots[1] or []):
         item = cast("list[Any]", raw) if isinstance(raw, list) else []
@@ -315,6 +321,8 @@ def parse_project_contents(frame: Any) -> ListingParse:
         ids, bad = _uuids([item[0] if item else None, meta[4] if len(meta) > 4 else None])
         present |= ids
         dropped += bad
+        if len(meta) > 2 and meta[2]:
+            archived |= ids
         caption = _CONTROL_CHARS.sub("", meta[0]) if meta and isinstance(meta[0], str) else ""
         if caption.strip():
             names.update({media_id: caption for media_id in ids})
@@ -329,6 +337,7 @@ def parse_project_contents(frame: Any) -> ListingParse:
         and not _has_pagination_marker(slots)
         and max(len(slots[1] or []), len(slots[2] or [])) < ZZL0ZE_LARGEST_MEASURED,
         dropped=dropped,
+        archived=frozenset(archived),
     )
 
 
@@ -430,6 +439,28 @@ def _apply_project(
     )
 
 
+def _downloaded_work(
+    repo: Any,
+    profile_name: str,
+    since: Any,
+    work: Sequence[ProjectWork],
+    project_ids: Sequence[str] | None,
+    limit: int | None,
+) -> tuple[list[ProjectWork], int]:
+    """Projects with downloaded files, read to notice deletions made in the browser (#2332)."""
+    downloaded = getattr(repo, "downloaded_projects", None)
+    if downloaded is None or since is not None:  # ``since`` scopes nameless rows only
+        return [], 0
+    listed = {str(row.flow_project_id) for row in work}
+    extra = [
+        ProjectWork(flow_project_id=pid, media_ids=())
+        for pid in downloaded(profile_name)
+        if pid not in listed and (project_ids is None or pid in project_ids)
+    ]
+    room = len(extra) if limit is None else max(limit - len(work), 0)
+    return extra[:room], max(len(extra) - room, 0)
+
+
 def run_sync(
     client: Any,
     repo: Any,
@@ -488,6 +519,11 @@ def run_sync(
             profile_name, limit=effective_limit, since=since, project_ids=project_ids
         )
     )
+    mirrors = hasattr(repo, "downloaded_projects")
+    extra, unchecked = _downloaded_work(
+        repo, profile_name, since, work, project_ids, effective_limit
+    )
+    work += extra
     if max_projects is not None:
         # ponytail: safety-net slice for repo implementations that ignore
         # ``limit`` — the SQL cap above is the real mechanism.
@@ -519,6 +555,8 @@ def run_sync(
         except ProjectGone:
             # Deleted in Flow: nothing to name, and its rows are left as they are (#1815).
             projects_gone += 1
+            if not dry_run and mirrors:
+                collection_mirror.mark_project_gone(repo, profile_name, project_id)
             log.info("sync.project_gone", project_id=project_id)
             continue
         except (WafRejectionError, AuthExpiredError):
@@ -533,6 +571,15 @@ def run_sync(
             continue
 
         counts = _apply_project(repo, profile_name, project_id, row, parsed, dry_run=dry_run)
+        if not dry_run and mirrors:
+            collection_mirror.apply_listing_to(
+                repo,
+                profile_name,
+                project_id,
+                present=parsed.present,
+                archived=parsed.archived,
+                complete=parsed.complete,
+            )
         names_written += counts.names
         ghosts_marked += counts.ghosts
         ghosts_cleared += counts.cleared
@@ -540,6 +587,7 @@ def run_sync(
         incomplete_projects += counts.absent_unproven
 
     summary = SyncSummary(
+        downloaded_unchecked=unchecked,
         projects_visited=len(work),
         names_written=names_written,
         ghosts_marked=ghosts_marked,

@@ -12,6 +12,7 @@ import gflow_cli.mcp.audio_tools  # noqa: F401
 
 # The parity suites run on their own in /gflow:check step 1b, so every tool module is imported here.
 import gflow_cli.mcp.character_tools  # noqa: F401
+import gflow_cli.mcp.collection_tools  # noqa: F401
 
 # Register every prompt/resource/tool against the REAL server before any test runs.
 # `run_stdio()`/`run_http()` import these modules lazily, and three tests call them
@@ -35,6 +36,7 @@ import gflow_cli.mcp.tools  # noqa: F401
 import gflow_cli.mcp.video_captions_tools  # noqa: F401
 import gflow_cli.mcp.video_edit_tools  # noqa: F401
 import gflow_cli.mcp.video_extend_tools  # noqa: F401
+import gflow_cli.mcp.video_seam_tools  # noqa: F401
 from tests.mcp.openai_fakes import PNG, FakeTool
 
 

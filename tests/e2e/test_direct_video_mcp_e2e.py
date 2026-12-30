@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -84,18 +85,27 @@ def _written(path: str) -> Path:
 
 @pytest.mark.e2e_image
 def test_mcp_image_auto_goes_direct_headless(mcp_env: str) -> None:
-    result = asyncio.run(
-        image_tools.gflow_generate_image(
+    key = uuid.uuid4().hex
+
+    async def generate() -> dict[str, Any]:
+        return await image_tools.gflow_generate_image(
             prompt="a paper boat on a pond",
             aspect="16:9",
             profile=mcp_env,
             browser_visibility=OUTER_VISIBILITY,
             wait=True,
+            idempotency_key=key,
         )
-    )
+
+    result = asyncio.run(generate())
     _assert_direct_headless(result)
     assert result["files"], result
     _written(result["files"][0])
+    assert "idempotent_replay" not in result
+    replay = asyncio.run(generate())
+    assert replay["idempotent_replay"] is True
+    assert replay["task_id"] == result["task_id"]
+    assert replay["files"] == result["files"]
 
 
 @pytest.mark.e2e_image

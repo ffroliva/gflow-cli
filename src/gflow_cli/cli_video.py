@@ -85,6 +85,7 @@ from gflow_cli.cli_video_reporting import (
     _relocate_and_record_completed_video,
     _report_migrated_extend,
 )
+from gflow_cli.cli_video_seam import seam
 from gflow_cli.cli_video_upscale import upscale
 from gflow_cli.config import UiMode, get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup, OperationKind
@@ -230,12 +231,10 @@ _ui_mode_option = click.option(
     type=click.Choice([m.value for m in UiMode], case_sensitive=False),
     default=None,
     help=(
-        "Which Flow UI arm to require. Labs video only has a classic "
-        "driver: 'classic'/'auto' verify the classic editor pre-submit "
-        "(best-effort DOM probe) and abort with exit 28 (no credits spent) "
-        "if it is unreachable; 'agentic' is not yet supported for video and "
-        "is rejected. An agent-only flow.google.com composer (#799) is routed "
-        "to its own driver first, so t2v runs there. Overrides GFLOW_CLI_UI_MODE."
+        "Video UI mode. 'auto' (default) and 'classic' allow direct HTTP. The labs.google UI "
+        "requires the classic editor (exit 28 if unavailable). UI recovery on "
+        "flow.google.com can leave Agent off. Explicit 'agentic' is rejected (exit 2). "
+        "Overrides GFLOW_CLI_UI_MODE."
     ),
 )
 
@@ -2536,3 +2535,4 @@ video.add_command(upscale)
 video.add_command(edit)
 video.add_command(transcribe)
 video.add_command(captions)
+video.add_command(seam)

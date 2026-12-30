@@ -79,7 +79,13 @@ description: "gflow-cli security: the threat model for a local CLI that holds Go
 - **Note the asymmetry this creates.** An *unhandled* exception is hashed (above); a
   **typed** one is not. Retyping a raise site therefore moves its text from hashed
   telemetry into plain output, so any DOM- or URL-derived content added to a `detail` must
-  be an allowlist at the raise site — nothing downstream will catch it.
+  be an allowlist at the raise site. The log scrub below is a backstop for known formats only,
+  and it does not cover the console message or `--json`.
+- **Every log event is scrubbed as the last step before it is written**, text and JSON alike:
+  Google session cookies and OAuth tokens, Bearer and Basic authorization, reCAPTCHA tokens, signed
+  links, common provider API keys, AWS key ids, JWTs, and values named `token`, `api_key`,
+  `password` or `secret`. The same rules clean the error text saved in the local catalog. A secret
+  in a format no rule knows still passes, so read a log before you share it.
 
 ### Automatic incident bundles (`GFLOW_CLI_INCIDENT_CAPTURE`, default on)
 
@@ -304,8 +310,11 @@ user on their own machine and applies the same rule only when that setting is se
 - A prompt counts as an input when the `reverse-engineer` prompt tool is requested and the prompt
   names an image or video file: the same rule applies, and the queued job opens no other file.
   Network paths outside those directories are refused on stdio too, as for every other file input.
-- The check runs when the tool is called. A local user who can write inside a listed directory can
-  still replace a checked file before the queued job opens it.
+- The check runs when the tool is called. The job then records a SHA-256 of each local file it
+  names, and the worker refuses it (exit 11, `charged: no`) before opening a browser or calling a
+  provider if a file changed or disappeared while the job waited. Two gaps remain for a local user
+  who can write inside a listed directory: a file replaced after that check, while the job is
+  already running, and the images a movie manifest names (only the manifest itself is covered).
 - Set `GFLOW_CLI_DAEMON_TOKEN` as well: confinement limits what a caller can read, not who may call.
 
 ## TLS / network

@@ -49,19 +49,16 @@ UPLOAD = "upload"
 # What gflow cannot drive on flow.google.com yet: migrated_composer._unported_image_form,
 # _unported_form, and ui_automation's image-batch refusal, each exit 36.
 _MIGRATED_IMAGE = (
-    "flow.google.com: gflow drives text-to-image and image-to-image from local files (with "
-    "@Character mentions), and references to images the catalog records in this --project "
-    "(#913/#995; an uncaptioned one only by id over direct HTTP, one reference: nano2 at one of "
-    "the five classic aspects, or nano2-lite/nano3 at 9:16, count 1, with neither "
-    "`--resolution` nor `--thinking-level`; UI refuses it, "
-    "#1906/#2111), Flow media UUIDs "
-    "from another project or not catalogued, by id over direct HTTP at measured aspects only "
-    "(#933: up to 4 with nano2, "
-    "captioned, 9:16 and count 1 when several, 2 to 5 with nano3, captioned, 3:4 and "
-    "count 1, or one with nano2-lite/nano3 at 9:16, "
-    "count 1, and no `--thinking-level`, #1906/#1922), and `character create --face-prompt` in the "
-    "character editor with "
-    "Flow's default "
+    "flow.google.com supports text-to-image and image-to-image from local files, with "
+    "@Character mentions, and images catalogued in this --project (#913/#995). "
+    "At count 1, nano3 can send text alone or one or two distinct captioned images from "
+    "this project directly at any classic aspect. Foreign or uncatalogued UUIDs require "
+    "direct HTTP (#933). With nano3 use one image at 9:16 or 2 to 5 distinct captioned "
+    "images at 3:4, count 1 (#1922/#2142). With nano2-lite use one at 9:16, count 1. "
+    "With nano2 use one at a classic aspect or 2 to 4 distinct captioned images at "
+    "9:16, count 1. An uncaptioned image goes alone over direct HTTP (#1906/#2111). "
+    "Omit `--resolution` and `--thinking-level` on direct requests. "
+    "`character create --face-prompt` uses the character editor with Flow's default "
     "model (#1587). Not driven there yet (exit 36): Agent instructions, "
     "`image batch`, any other request with a Flow media UUID the catalog does not record in "
     "this --project, existing-image references mixed with local files, and a character given by id "
@@ -155,8 +152,11 @@ _FIXED: dict[str, Entry] = {
         "gflow cannot cancel a generation Flow has accepted; it runs and may still be charged.",
     ),
     "idempotent_submit": (
-        "no",
-        "A retried submit is a new generation and may be charged again.",
+        "partial",
+        "The MCP image, video, extend and edit tools take an idempotency_key: a repeated call "
+        "with it returns the recorded outcome and submits nothing, among callers that share one "
+        "GFLOW_CLI_HOME (#2238). Without a key, on the CLI, and for movies and layers, a retried "
+        "submit is a new generation and may be charged again.",
     ),
     "reconcile": (
         "partial",

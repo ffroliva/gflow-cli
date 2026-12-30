@@ -8,6 +8,7 @@ verdict is reported, and the exit code a cron job branches on.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,12 @@ from gflow_cli.errors import (
     ProfileEngineDowngradeError,
     ProfileLockedError,
 )
+
+_ANSI_SGR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(output: str) -> str:
+    return " ".join(_ANSI_SGR.sub("", output).split())
 
 
 def _make_profile(name: str) -> Path:
@@ -280,3 +287,148 @@ def test_profile_and_all_conflict_still_speaks_json() -> None:
 
     assert result.exit_code == 2
     assert json.loads(result.output)["status"] == "error"
+
+
+@pytest.mark.parametrize("fmt", [["--json"], ["-o", "json"], ["-o", "JSON"]])
+def test_single_profile_with_no_profiles_speaks_json(
+    monkeypatch: pytest.MonkeyPatch, fmt: list[str]
+) -> None:
+    monkeypatch.delenv("GFLOW_CLI_PROFILE", raising=False)
+    visited = _mock_renew(monkeypatch, {})
+
+    result = CliRunner().invoke(main, ["auth", "renew", *fmt])
+
+    assert result.exit_code == 2, result.output
+    assert visited == []
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "fail"
+    error = payload["error"]
+    assert error["type"] == "https://gflow-cli.dev/errors/no-profile"
+    assert error["title"] == "No Profile Found"
+    assert error["class"] == "NoProfilesError"
+    assert error["exit_code"] == 2
+    assert error["exit_code_legacy"] == 2
+    assert (error["charged"], error["next_action"], error["retryable"]) == ("no", "reauth", False)
+    assert error["docs"] == "gflow docs authentication"
+    assert "gflow auth login" in error["detail"]
+
+
+def test_single_profile_with_no_profiles_human_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GFLOW_CLI_PROFILE", raising=False)
+    visited = _mock_renew(monkeypatch, {})
+
+    result = CliRunner().invoke(main, ["auth", "renew"])
+
+    assert result.exit_code == 2, result.output
+    assert visited == []
+    out = _plain(result.output)
+    assert "No profiles found" in out
+    assert "gflow auth login" in out
+    assert not result.stdout.lstrip().startswith("{")
+
+
+@pytest.mark.parametrize("fmt", [["--json"], ["-o", "json"], ["-o", "JSON"]])
+def test_single_profile_with_no_default_speaks_json_and_keeps_bracketed_names(
+    monkeypatch: pytest.MonkeyPatch, fmt: list[str]
+) -> None:
+    monkeypatch.delenv("GFLOW_CLI_PROFILE", raising=False)
+    _make_profile("alpha[chain]")
+    _make_profile("beta")
+    visited = _mock_renew(monkeypatch, {})
+
+    result = CliRunner().invoke(main, ["auth", "renew", *fmt])
+
+    assert result.exit_code == 2, result.output
+    assert visited == []
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "fail"
+    error = payload["error"]
+    assert error["type"] == "https://gflow-cli.dev/errors/no-default-profile"
+    assert error["title"] == "No Default Profile"
+    assert error["class"] == "NoDefaultProfileError"
+    assert error["exit_code"] == 2
+    assert error["exit_code_legacy"] == 2
+    assert (error["charged"], error["next_action"], error["retryable"]) == (
+        "no",
+        "fix_input",
+        False,
+    )
+    assert error["docs"] == "gflow docs authentication"
+    assert error["available_profiles"] == ["alpha[chain]", "beta"]
+    assert "alpha[chain]" in error["detail"]
+    assert "beta" in error["detail"]
+
+
+def test_single_profile_with_no_default_human_output_keeps_bracketed_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GFLOW_CLI_PROFILE", raising=False)
+    monkeypatch.setenv("COLUMNS", "300")
+    _make_profile("alpha[chain]")
+    _make_profile("beta")
+    visited = _mock_renew(monkeypatch, {})
+
+    result = CliRunner().invoke(main, ["auth", "renew"])
+
+    assert result.exit_code == 2, result.output
+    assert visited == []
+    out = _plain(result.output)
+    assert "Cannot pick a default profile" in out
+    assert "alpha[chain]" in out
+    assert "beta" in out
+    assert "gflow auth use" in out
+    assert not result.stdout.lstrip().startswith("{")
+
+
+def test_explicit_missing_profile_preserves_no_session_result_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GFLOW_CLI_PROFILE", raising=False)
+    visited = _mock_renew(monkeypatch, {})
+
+    result = CliRunner().invoke(main, ["auth", "renew", "--profile", "ghost", "--json"])
+
+    assert result.exit_code == 1, result.output
+    assert visited == []
+    assert json.loads(result.stdout) == [
+        {"profile": "ghost", "result": "no_session", "email": None, "hint": None}
+    ]
+
+
+def test_profile_and_all_conflict_with_output_json() -> None:
+    result = CliRunner().invoke(main, ["auth", "renew", "--all", "--profile", "x", "-o", "json"])
+
+    assert result.exit_code == 2, result.output
+    assert json.loads(result.stdout) == {
+        "status": "error",
+        "error": "Use either --profile or --all, not both.",
+    }
+
+
+@pytest.mark.parametrize("fmt", [["-o", "id"], ["--output", "ID"]])
+@pytest.mark.parametrize(
+    ("args", "expected_code", "message"),
+    [
+        (["--all"], 1, "No profiles with a saved session."),
+        (["--all", "--profile", "ghost"], 2, "Use either --profile or --all, not both."),
+    ],
+)
+def test_id_preflight_refusals_write_only_to_stderr(
+    fmt: list[str], args: list[str], expected_code: int, message: str
+) -> None:
+    result = CliRunner().invoke(main, ["auth", "renew", *args, *fmt])
+
+    assert result.exit_code == expected_code
+    assert result.stdout == ""
+    assert result.stderr == f"{message}\n"
+
+
+def test_valid_id_output_stays_on_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
+    _make_profile("alice")
+    _mock_renew(monkeypatch, {"alice": FlowSessionOutcome.AUTHENTICATED})
+
+    result = CliRunner().invoke(main, ["auth", "renew", "--profile", "alice", "--output", "ID"])
+
+    assert result.exit_code == 0
+    assert result.stdout == "alice\n"
+    assert result.stderr == ""

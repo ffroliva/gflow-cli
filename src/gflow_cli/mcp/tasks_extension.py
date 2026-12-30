@@ -3,7 +3,8 @@
 ``tasks/get`` and ``tasks/cancel`` follow SEP-2663, which this server declares. The mcp
 SDK's task types model only the older 2025-11-25 spec, so the replies are built by hand
 (#1102). SEP-2663 removes ``tasks/result``: the finished result rides on ``tasks/get``.
-Non-declaring clients receive ``-32021`` (missing required client capability), and
+Clients without the extension receive ``-32021`` on get, update and cancel. gflow never
+requests task input, so ``tasks/update`` remains unsupported for declaring clients.
 ``2026-07-28`` declaring clients receive a ``CreateTaskResult`` (``resultType: "task"``)
 for durable ``wait=false`` tool calls (#1105).
 """
@@ -23,11 +24,13 @@ from mcp.shared.exceptions import MCPError
 from mcp.types import (
     CLIENT_CAPABILITIES_META_KEY,
     INVALID_PARAMS,
+    METHOD_NOT_FOUND,
     CallToolRequestParams,
     CallToolResult,
     CancelTaskRequestParams,
     ClientCapabilities,
     GetTaskRequestParams,
+    RequestParams,
     TaskStatus,
     TextContent,
 )
@@ -209,6 +212,11 @@ class TasksExtension(Extension):
                 handler=self._handle_get_task,
             ),
             MethodBinding(
+                method="tasks/update",
+                params_type=RequestParams,
+                handler=self._refuse_update,
+            ),
+            MethodBinding(
                 method="tasks/cancel",
                 params_type=CancelTaskRequestParams,
                 handler=self._handle_cancel_task,
@@ -260,6 +268,11 @@ class TasksExtension(Extension):
             structured_content=payload,
             is_error=payload["status"] != "completed",
         ).model_dump(by_alias=True, mode="json", exclude_none=True)
+
+    async def _refuse_update(self, context: Any, _params: RequestParams) -> None:
+        # The SDK validates parameters before dispatch. Only the capability metadata matters.
+        _require_tasks(context, self.identifier)
+        raise MCPError(METHOD_NOT_FOUND, "Method not found", data="tasks/update")
 
     async def _handle_cancel_task(
         self, context: Any, params: CancelTaskRequestParams

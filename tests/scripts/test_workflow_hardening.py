@@ -32,10 +32,9 @@ the same commit — and in CI they largely are: ``workflow-audit`` carries no
 cutting: they check properties zizmor cannot check about itself — that the gate
 exists, is pinned, and matches its own documentation.
 
-One correction worth leaving here, because the opposite is easy to assume:
-``develop`` has **no required status checks at all** (verified 2026-08-25), so on
-the default branch neither this test job nor the zizmor job blocks a merge.
-Both are required on ``main``. See #567.
+Which checks block a merge is a repository setting, not something a file here can
+enforce: ``docs/GITHUB.md`` records it. On 2026-12-28 the test jobs were required on
+``develop`` and the zizmor job only on ``main``. See #567.
 """
 
 from __future__ import annotations
@@ -609,6 +608,99 @@ def test_sonar_docs_name_the_pr_gate_scope() -> None:
     assert recreate.split(" | ")[0].endswith("`pyproject.toml` or `uv.lock`"), recreate
 
 
+_SONAR_SKILL = "skills/sonar/SKILL.md"
+_SONAR_GITHUB = "docs/GITHUB.md"
+_SONAR_SETUP = "docs/superpowers/memory/sonarcloud-setup.md"
+
+
+def _check_sonar_contract(path: str, raw: str) -> None:
+    """A passed job can skip the scan. Even a passed scan can have PR findings (#2343)."""
+    text = _flat(raw)
+    assert "gate genuinely passed" not in text
+    for clause in (
+        "skips `SonarCloud scan`",
+        "job still passes",
+        "concluded `success`",
+        "checked SHA",
+        "unresolved issues",
+        "hotspots",
+    ):
+        assert clause in text
+    if path != _SONAR_SKILL:
+        return
+
+    intro = _flat(raw.split("## Steps\n")[0])
+    assert "GET /api/project_branches/list?project=ffroliva_gflow-cli" in intro
+    assert "`SHORT`" in intro and "`LONG`" in intro
+    assert "`SonarCloud scan` step" in intro and "concluded `success`" in intro
+    assert "a green `SonarCloud analysis` check confirms the gate passed" not in intro
+    # The commands contain shell comments that look like Markdown headings.
+    steps = _flat(raw[raw.index("## Steps\n") : raw.index("## Output\n")])
+    first, rest = steps.split("**2.", 1)
+    second = rest.split("**3.", 1)[0]
+    assert "gh pr checks <N> --json name,state,bucket,link" in first and r"\(.link)" in first
+    assert "--json headSha,jobs" in first and "{sha: .headSha," in first
+    assert "`headSha` matches the reviewed SHA" in first
+    assert "`SonarCloud scan` concluded `success`" in first
+    assert "continue to step 2 even on `pass`" in first and "`pass` → GREEN **only if" not in first
+    assert "zero unresolved issues/hotspots rule applies to PRs only" in first
+    assert "report any existing branch debt separately" in first
+    assert "run on both `pass` and `fail`" in second
+    assert "Scope every call with `&pullRequest=<N>`" in second
+    assert "GET /api/project_pull_requests/list?project=ffroliva_gflow-cli" in second
+    for endpoint in (
+        "qualitygates/project_status?projectKey=ffroliva_gflow-cli&pullRequest=<N>",
+        "measures/component?component=ffroliva_gflow-cli&pullRequest=<N>&metricKeys=new_coverage,coverage",
+        "issues/search?componentKeys=ffroliva_gflow-cli&pullRequest=<N>&resolved=false",
+        "hotspots/search?projectKey=ffroliva_gflow-cli&pullRequest=<N>&status=TO_REVIEW",
+    ):
+        assert f"GET /api/{endpoint}" in second
+    assert "`project_pull_requests/list` `commit.sha` matching it" in second
+    assert 'gate `status == "OK"`' in second and "gate `OK`" in text
+    assert "unresolved `issues/search` `total == 0`" in second
+    assert "`hotspots/search` `TO_REVIEW` `paging.total == 0`" in second
+    assert "does not add a branch-wide blocker" in second
+    assert "unless branch-scoped API checks show unresolved issues" not in text
+    for step in (first, second):
+        assert "fail closed" in step.lower()
+        assert not re.search(r"skip\s+step\s*2", step, re.IGNORECASE)
+    assert "no numeric new coverage" in text
+    handoff = _flat(_section(raw, "## Pipeline Continuation (Next Step Handoff)"))
+    pr, branch = handoff.split("**Branch (`develop`/`main`)**")
+    assert "**PR**" in pr and "0 unresolved issues, 0 unreviewed hotspots" in pr
+    assert "`SonarCloud scan` succeeded for the checked SHA" in branch
+    assert "existing branch debt separately" in branch
+    assert "zero new issues" not in handoff.lower()
+
+
+@pytest.mark.parametrize("path", [_SONAR_SKILL, _SONAR_GITHUB, _SONAR_SETUP])
+def test_sonar_gate_evidence(path: str) -> None:
+    _check_sonar_contract(path, _text(path))
+
+
+@pytest.mark.parametrize(
+    ("path", "before", "after"),
+    [
+        (_SONAR_SKILL, "commit.sha", "wrong.path"),
+        (_SONAR_SKILL, "headSha", "wrongSha"),
+        (_SONAR_SKILL, "&pullRequest=<N>", "&branch=develop"),
+        (_SONAR_SKILL, 'status == "OK"', 'status == "ERROR"'),
+        (_SONAR_SKILL, "continue to step 2 even on `pass`", "skip step 2 on `pass`"),
+        (_SONAR_SKILL, "`SonarCloud scan` succeeded for the checked SHA", "zero new issues"),
+        (_SONAR_SKILL, "bucket,link", "bucket"),
+        (_SONAR_SKILL, r"\(.link)", ""),
+        (_SONAR_SKILL, "project_branches/list", "project_analyses/search"),
+        (_SONAR_GITHUB, "does **not** prove the gate passed", "means the gate genuinely passed"),
+        (_SONAR_SETUP, "is **not** sufficient", "means the gate genuinely passed"),
+    ],
+)
+def test_sonar_gate_rejects_false_evidence(path: str, before: str, after: str) -> None:
+    original = _text(path)
+    assert before in original
+    with pytest.raises(AssertionError):
+        _check_sonar_contract(path, original.replace(before, after))
+
+
 def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
     council = _text(_COUNCIL)
     snippet = council.split("```bash", 1)[1].split("```", 1)[0]
@@ -650,3 +742,31 @@ def test_already_fixed_needs_the_fix_on_develop_or_a_tag() -> None:
 
 def test_formal_docs_rule_is_project_policy() -> None:
     assert "## Documentation language" in _text("CONTRIBUTING.md")
+
+
+def test_every_ci_shard_report_is_named_by_the_jobs_that_sum_it() -> None:
+    """A shard the count guard or the coverage step does not name is silently left out of it."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    consumers = {
+        "test-311-shard": {"test-311": "report-3.11-{}/"},
+        "test-312-shard": {"test-312": "report-3.12-{}/", "sharpit": "report-3.12-{}/"},
+        "test-314-shard": {"test-314": "report-3.14-{}/"},
+        "test-313-shard": {"test-313": "shard-{}/", "sonar": "shard-{}/"},
+    }
+    assert set(consumers) == {name for name in jobs if name.endswith("-shard")}
+    for producer, readers in consumers.items():
+        specs = [s for s in jobs[producer]["strategy"]["matrix"]["shard"] if s != "e2e"]
+        assert specs == [f"{k}/{len(specs)}" for k in range(1, len(specs) + 1)]
+        for reader, path in readers.items():
+            script = "\n".join(step.get("run", "") for step in jobs[reader]["steps"])
+            pattern = re.escape(path).replace(r"\{\}", r"(\d+)")
+            # Each command on its own: the count guard must not vouch for the coverage step.
+            commands = [
+                line
+                for line in re.sub(r"(&&|\\)\s*\n", r"\1 ", script).splitlines()
+                if re.search(pattern, line)
+            ]
+            assert commands, f"{reader} reads no shard report"
+            for command in commands:
+                named = {int(k) for k in re.findall(pattern, command)}
+                assert named == set(range(len(specs))), f"{reader} drops a shard in: {command}"

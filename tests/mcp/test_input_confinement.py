@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from gflow_cli.config import Settings, reset_settings
+from gflow_cli.config import Settings, get_settings, reset_settings
 from gflow_cli.mcp import generation_params, image_tools, openai_api, tools, video_captions_tools
 from gflow_cli.mcp.server import build_app, server
 from gflow_cli.mcp.video_assembly import gflow_video_assemble
@@ -79,6 +79,16 @@ LOCAL_INPUTS: dict[str, Args] = {
     "gflow_video_transcribe.file": lambda p: {"file": p},
     "gflow_video_captions.file": lambda p: {"file": p},
     "gflow_video_captions.srt": lambda p: {"file": MEDIA_ID, "srt": p},
+    "gflow_video_seam.clip_a": lambda p: {
+        "clip_a": p,
+        "clip_b": str(get_settings().output_dir / "in.png"),
+        "overlap": 1.0,
+    },
+    "gflow_video_seam.clip_b": lambda p: {
+        "clip_a": str(get_settings().output_dir / "in.png"),
+        "clip_b": p,
+        "overlap": 1.0,
+    },
     "gflow_extend_video.source": lambda p: {"source": p, "prompt": "x"},
     "gflow_extend_video.reference_images": lambda p: {
         "source": MEDIA_ID,
@@ -96,15 +106,17 @@ LOCAL_INPUTS: dict[str, Args] = {
     # Always inside the output directory, on every transport: their results land beside them.
     "gflow_generate_audio.plan": lambda p: {"plan": p, "dry_run": True},
     "gflow_movie_run.manifest_path": lambda p: {"manifest_path": p, "max_credits": 0},
+    "gflow_upload_image.path": lambda p: {"path": p},
 }
 
 #: Text parameters that name no local file to read. ``out_file`` and ``out_dir`` are written.
 NOT_A_LOCAL_INPUT = frozenset(
-    """aspect body_prompt browser_visibility card_id entity_id face_prompt incident_id
-    instructions language locale manifest_toml media_id mode model name out_dir out_file
-    personality pitch position profile project project_id project_name prompt provider rate
-    reference_entities reference_entity_names resolution run_id scale task_id text thinking_level
-    title tools ui_mode voice""".split()
+    """aspect body_prompt browser_visibility card_id collection entity_id face_prompt
+    idempotency_key incident_id instructions language locale manifest_toml media_id
+    media_ids mode model name new_name out_dir out_file parent personality pitch position
+    profile project project_id project_name prompt provider rate reference_entities
+    reference_entity_names resolution run_id scale task_id text thinking_level title tools
+    ui_mode voice""".split()
 )
 
 

@@ -1,4 +1,14 @@
-from gflow_cli.data.redaction import prompt_fields, redact_error_detail, redact_metadata
+import json
+import time
+
+import pytest
+
+from gflow_cli.data.redaction import (
+    prompt_fields,
+    redact_error_detail,
+    redact_metadata,
+    scrub_secrets,
+)
 
 
 def test_prompt_fields_store_mode_stores_text_and_hash() -> None:
@@ -277,3 +287,94 @@ def test_google_api_keys_are_redacted() -> None:
         out = redact_error_detail(text)
         assert key not in out and "AIza" not in out, out
     assert redact_error_detail("AIzaShort stays") == "AIzaShort stays"
+
+
+# Built from parts, so that no secret scanner reads a literal credential here.
+_KEY = "k3y" + "0123456789abcdef" * 2
+_LEAKS = {
+    "a bare Google access token": "refused " + "ya29." + "a0AfB_" + _KEY,
+    "an access token in JSON": '{"access_token":"' + _KEY + '"}',
+    "an access token in escaped JSON": '{\\"access_token\\":\\"' + _KEY + '\\"}',
+    "a Google refresh token": "grant " + "1//" + "0g" + _KEY,
+    "an OpenAI key": "Incorrect API key provided: " + "sk-" + "proj-" + _KEY,
+    "an ElevenLabs key": "invalid " + "sk_" + _KEY,
+    "a provider key header": "xi-api-key: " + _KEY,
+    "basic authorization": "Authorization: Basic " + _KEY + "==",
+    "an AWS access key id": "id " + "AKIA" + "IOSFODNN7EXAMPLE" + " refused",
+    "an AWS session token": "https://b.example/k?X-Amz-Security-Token=" + _KEY,
+    "an AWS signature": "https://b.example/k?X-Amz-Signature=" + _KEY,
+    "the daemon token setting": "GFLOW_CLI_DAEMON_TOKEN=" + _KEY,
+    "a cookie jar entry": '{"name":"SAPISID","value":"' + _KEY + '/x"}',
+    "a cookie jar entry, repr": "{'name': '__Secure-1PSID', 'value': '" + _KEY + "'}",
+    "a chunked session cookie": "__Secure-next-auth.session-token.0=" + _KEY,
+    "a JWT": "eyJ" + "hbGciOiJIUzI1NiJ9" + "." + _KEY + "." + _KEY,
+}
+
+
+@pytest.mark.parametrize("prefix", ["Authorization: Basic ", '{"authorization":"basic '])
+def test_basic_authorization_needs_no_digits(prefix: str) -> None:
+    value = "YWJj" + "OmFiYw=="
+    assert value not in scrub_secrets(prefix + value)
+
+
+@pytest.mark.parametrize("name", _LEAKS)
+def test_other_credentials_are_redacted(name: str) -> None:
+    out = scrub_secrets(_LEAKS[name])
+    assert _KEY not in out and "IOSFODNN7" not in out, out
+    assert "<redacted" in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "task 3a56bb5e-92a2-44f4-9992-3c6a9bf0cd14 in project ffb768fb-cf2d-48b7-a135-92978667c37d",
+        "Set GFLOW_CLI_LLM_API_KEY: it is required",
+        "the risk-assessment-of-the-long-hyphenated-kind is low",
+        "token: missing",
+        "Basic knowledge of the token bucket",
+        "sk-learn and ask-me",
+        "sha256 " + "ab12" * 16,
+    ],
+)
+def test_ordinary_text_survives_the_credential_rules(text: str) -> None:
+    assert scrub_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["eyJ", "sk-", "1//0", "ya29.", "token=", "authorization ", '"name":"SID" ', "AKIA", "a."],
+)
+def test_the_credential_rules_stay_linear(unit: str) -> None:
+    """A body of repeated near-misses must not make a pattern rescan it (#852 class)."""
+    text = unit * (200_000 // len(unit))
+    started = time.perf_counter()
+    scrub_secrets(text)
+    assert time.perf_counter() - started < 5
+
+
+def test_metadata_drops_credential_fields_by_name() -> None:
+    names = ["access_token", "refreshToken", "apiKey", "x-goog-api-key", "xi-api-key", "password"]
+    names += ["client_secret", "Proxy-Authorization", "daemon_token", "id_token"]
+    out = redact_metadata({name: "short" for name in names} | {"cookies": [{"value": "v"}]})
+    assert all(value.startswith("<redacted") for value in out.values()), out
+    assert redact_metadata({"cookies": 3, "tokens": 5}) == {"cookies": 3, "tokens": 5}
+
+
+def test_cookie_entries_redact_only_the_session_value() -> None:
+    ordinary = {"name": "theme", "value": "dark"}
+    session = {"value": "private", "path": "/", "name": "__Secure-1PSID"}
+    assert redact_metadata([ordinary, session]) == [
+        ordinary,
+        {**session, "value": "<redacted:secret>"},
+    ]
+
+
+_SESSION_COOKIES = "SID HSID SSID OSID LSID NID APISID SAPISID SIDCC AEC COMPASS __Secure-3PSID"
+
+
+@pytest.mark.parametrize("name", _SESSION_COOKIES.split())
+def test_every_session_cookie_is_redacted_in_each_form(name: str) -> None:
+    entry = {"name": name, "value": "private"}
+    assert redact_metadata(entry)["value"] == "<redacted:secret>"
+    for text in (json.dumps(entry), repr(entry), f"{name}=private"):
+        assert "private" not in scrub_secrets(text), text

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import subprocess
@@ -103,6 +104,7 @@ def cli_narration(narration_case: dict[str, Any]) -> None:
             str(voice),
             "--provider",
             "edge",
+            "--timings",
             "--json",
         ],
         cwd=root,
@@ -112,8 +114,30 @@ def cli_narration(narration_case: dict[str, Any]) -> None:
         timeout=180,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout)["provider"] == "edge"
+    report = json.loads(result.stdout)
+    assert report["provider"] == "edge"
+    narration_case["timings"] = Path(report["timings_path"])
     narration_case["voice"] = voice
+
+
+@then("native word timings match the saved narration")
+def check_word_timings(narration_case: dict[str, Any]) -> None:
+    voice = narration_case["voice"]
+    sidecar = narration_case["timings"]
+    assert sidecar == voice.with_name(voice.name + ".words.json")
+    doc = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert (doc["schema"], doc["provider"], doc["source"]) == ("words/1", "edge", "native")
+    assert doc["audio"]["sha256"] == hashlib.sha256(voice.read_bytes()).hexdigest()
+    assert doc["audio"]["duration_ms"] > 0
+    assert [word["text"].lower().rstrip(".") for word in doc["words"]] == [
+        "a",
+        "clear",
+        "voice",
+        "speaks",
+    ]
+    starts = [word["start_ms"] for word in doc["words"]]
+    assert starts == sorted(starts)
+    assert all(0 <= word["start_ms"] <= word["end_ms"] for word in doc["words"])
 
 
 @when("the installed CLI creates narration audio with the deprecated name")

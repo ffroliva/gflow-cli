@@ -5,7 +5,7 @@ import os
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -86,6 +86,7 @@ from gflow_cli.storage import (
 )
 from gflow_cli.tools.runtime import prompt_files
 from gflow_cli.worker import codec
+from gflow_cli.worker.input_integrity import refuse_changed_inputs
 from gflow_cli.worker.queue import (
     QueueRepository,
     QueueTask,
@@ -95,6 +96,7 @@ from gflow_cli.worker.queue import (
 )
 
 logger = structlog.get_logger()
+_TASK_COMPLETED = "Task completed successfully"
 
 
 def _apply_configured_video_cap(
@@ -200,6 +202,12 @@ def _check_tool_specs(task: QueueTask) -> None:
             )
         except click.UsageError:
             raise QueuedToolSpecError from None  # the usage message quotes the names
+
+
+async def _check_queued_inputs(task: QueueTask) -> None:
+    """Refuse a stale tool spec or a replaced local file before any client or project."""
+    _check_tool_specs(task)
+    await asyncio.to_thread(refuse_changed_inputs, task.payload)
 
 
 def error_payload_for(exc: Exception) -> dict[str, Any]:
@@ -425,6 +433,494 @@ async def run_counted(job: Awaitable[None]) -> None:
         telemetry.end_run(run)
 
 
+@dataclass
+class _TaskRunState:
+    settings: Any
+    profile_dir: Path
+    transport: Any
+    out_dir: Path
+    checkpoint_project_id: list[str | None]
+    pre_submit_warnings: list[dict[str, str]]
+    save_checkpoint: Callable[..., None]
+    save_pre_submit_warnings: Callable[[], None]
+    use_created_project: Callable[[ProjectInfo], str]
+    observe_checkpoint: Callable[[GenerationCheckpoint], None]
+    req: (
+        GenerateImageRequest
+        | GenerateVideoRequest
+        | MigratedExtendRequest
+        | EditVideoRequest
+        | codec.MovieTaskRequest
+        | None
+    ) = None
+    recorder: OperationRecorder | None = None
+    started_media_ids: list[str] = field(default_factory=list[str])
+    built_requests: list[Any] = field(default_factory=list[Any])
+
+
+def _init_task_state(worker: FlowWorker, task: QueueTask) -> _TaskRunState:
+    safe_task_id = re.sub(r"[^A-Za-z0-9_-]", "-", task.task_id)[:40] or "task"
+    structlog.contextvars.bind_contextvars(
+        correlation_id=f"wk-{safe_task_id}",
+        cli_command=f"worker {task.task_type}",
+    )
+    logger.info(
+        "Processing task",
+        task_id=task.task_id,
+        task_type=task.task_type,
+        profile_name=worker.profile_name,
+    )
+    prompt_files.set(task.payload.get("prompt_files") or {})
+    claimant = task.claimant or f"worker:{worker.profile_name}:{os.getpid()}"
+    checkpoint_project_id: list[str | None] = [task.payload.get("project_id")]
+    pre_submit_warnings: list[dict[str, str]] = []
+
+    def save_checkpoint(
+        phase: str,
+        *,
+        may_have_spent: bool,
+        operation_id: str | None = None,
+        media_ids: tuple[str, ...] = (),
+        workflow_ids: tuple[str, ...] = (),
+        catalog_operation_id: str | None = None,
+        missing_media_ids: tuple[str, ...] = (),
+        result_warnings: list[dict[str, Any]] | None = None,
+    ) -> None:
+        # Observer-exception policy (C1 deferred decision): a checkpoint-persist
+        # failure MUST NOT abort a generation already in flight — that would
+        # waste a submit. Log and continue. Every write routes through
+        # update_checkpoint -> make_checkpoint_document (the redaction allow-list).
+        try:
+            worker.repo.update_checkpoint(
+                task.task_id,
+                claimant=claimant,
+                phase=phase,
+                may_have_spent=may_have_spent,
+                project_id=checkpoint_project_id[0],
+                operation_id=operation_id,
+                media_ids=media_ids,
+                workflow_ids=workflow_ids,
+                catalog_operation_id=catalog_operation_id,
+                missing_media_ids=missing_media_ids,
+                result_warnings=[*(result_warnings or ()), *pre_submit_warnings],
+            )
+        except Exception as exc:
+            logger.warning(
+                "checkpoint_persist_failed",
+                task_id=task.task_id,
+                phase=phase,
+                exc_info=exc,
+            )
+
+    def _save_pre_submit_warnings() -> None:
+        """Keep these warnings even if the task fails before submitting."""
+        if pre_submit_warnings:
+            save_checkpoint("claimed", may_have_spent=False)
+
+    def _use_created_project(project: ProjectInfo) -> str:
+        checkpoint_project_id[0] = project.project_id
+        pre_submit_warnings.extend(project.title_warnings())
+        _save_pre_submit_warnings()
+        return project.project_id
+
+    observe_checkpoint = worker.checkpoint_observer(
+        task.task_id,
+        claimant,
+        checkpoint_project_id,
+        save_checkpoint,
+        result_warnings=pre_submit_warnings,
+    )
+    save_checkpoint("claimed", may_have_spent=False)
+    settings = with_browser_visibility(get_settings(), codec.browser_visibility(task.payload))
+    out_dir = Path(task.payload["out_dir"]) if "out_dir" in task.payload else settings.output_dir
+    return _TaskRunState(
+        settings=settings,
+        profile_dir=settings.profile_subdir(task.profile_name),
+        transport=task.payload.get("transport", settings.transport),
+        out_dir=out_dir,
+        checkpoint_project_id=checkpoint_project_id,
+        pre_submit_warnings=pre_submit_warnings,
+        save_checkpoint=save_checkpoint,
+        save_pre_submit_warnings=_save_pre_submit_warnings,
+        use_created_project=_use_created_project,
+        observe_checkpoint=observe_checkpoint,
+    )
+
+
+async def _download_generated_images(  # noqa: PLR0913
+    client: FlowApiClient,
+    worker: FlowWorker,
+    task: QueueTask,
+    state: _TaskRunState,
+    recorder: OperationRecorder,
+    project: ProjectInfo,
+    project_created: bool,
+    req: GenerateImageRequest,
+    images: list[GeneratedImage],
+    input_media_ids: list[str],
+) -> list[Path]:
+    output_file_val = task.payload.get("output_file")
+    output_file = Path(output_file_val) if output_file_val else None
+    saved_paths: list[Path] = []
+    try:
+        for i, img in enumerate(images, start=1):
+            if output_file is not None:
+                target = output_file if req.count == 1 else numbered_path(output_file, i)
+                _ensure_post_gen_output_parent(target, output_root=state.out_dir)
+            else:
+                target = image_output_path(
+                    state.settings.output_dir, job_id=img.media_name, index=i
+                )
+            saved = await client.download_image(
+                img,
+                target,
+                **({"output_root": state.out_dir} if output_file is not None else {}),
+            )
+            saved_paths.append(saved)
+    except BaseException as exc:
+        if partial_missing_ids(images, saved_paths, exc) is None:
+            state.started_media_ids.extend(
+                record_undownloaded_images_safe(
+                    recorder,
+                    logger=logger,
+                    profile_name=worker.profile_name,
+                    profile_dir=state.profile_dir,
+                    project=project,
+                    project_created=project_created,
+                    request=req,
+                    images=images,
+                    saved_paths=saved_paths,
+                    input_media_ids=input_media_ids,
+                    operation_kind=task.task_type,
+                )
+            )
+            raise
+    return saved_paths
+
+
+def _record_generated_images_checked(  # noqa: PLR0913
+    recorder: OperationRecorder,
+    *,
+    profile_name: str,
+    profile_dir: Path,
+    project: ProjectInfo,
+    project_created: bool,
+    request: GenerateImageRequest,
+    images: list[GeneratedImage],
+    saved_paths: list[Path],
+    input_media_ids: list[str],
+    operation_kind: str,
+) -> str:
+    try:
+        return recorder.record_generated_images(
+            profile_name=profile_name,
+            profile_dir=profile_dir,
+            project=project,
+            project_created=project_created,
+            request=request,
+            images=images,
+            saved_paths=saved_paths,
+            input_media_ids=input_media_ids,
+            operation_kind=operation_kind,
+            cloud_storage_infos=[cloud_info_from_path(p) for p in saved_paths],
+        )
+    except DataStoreError as exc:
+        if isinstance(exc, DataIntegrityError):
+            escalate_asset_collision(exc, images=images, saved_paths=saved_paths)
+        raise
+
+
+async def _run_image_task(worker: FlowWorker, task: QueueTask, state: _TaskRunState) -> None:
+    req = (
+        cast("GenerateImageRequest", task.decoded.request)
+        if task.decoded is not None
+        else worker._build_image_request(task.payload)  # pyright: ignore[reportPrivateUsage]
+    )
+    state.req = req
+    count = task.payload.get("count", 1)
+    project_id = task.payload.get("project_id")
+    recorder = OperationRecorder(
+        DataRepository(worker.db), prompt_mode=state.settings.history_prompts
+    )
+    state.recorder = recorder
+    _check_image_out_file(task.payload, count, state.out_dir)
+    check_request_models(state.profile_dir, [req.model])
+    try:
+        async with FlowApiClient(
+            profile_dir=state.profile_dir,
+            visibility=image_visibility(
+                state.settings, req, project_id=project_id, transport=state.transport
+            ),
+            transport=state.transport,
+            out_dir=state.out_dir,
+            settings=state.settings,
+        ) as client:
+            project_title = task.payload.get("project_name", "gflow-cli images")
+            project_created = not project_id
+            if project_id:
+                project_flow_id = project_id
+                project = ProjectInfo(project_id=project_id, title=project_title)
+            else:
+                project = await client.create_project(title=project_title)
+                project_flow_id = state.use_created_project(project)
+
+            from gflow_cli.services.mentions import resolve_and_apply
+
+            req = await resolve_and_apply(
+                client,
+                req,
+                path="image",
+                project_id=project_flow_id,
+                tool_specs=tuple(task.payload.get("tool_specs", ())),
+                quiet=True,
+                warning_sink=state.pre_submit_warnings,
+            )
+            state.req = req
+            state.save_pre_submit_warnings()
+
+            async def _generate(request: GenerateImageRequest) -> list[GeneratedImage]:
+                if count == 1:
+                    img = await client.generate_image(
+                        project_id=project_flow_id,
+                        req=request,
+                        on_checkpoint=state.observe_checkpoint,
+                    )
+                    return [img]
+                return await client.generate_images_batch(
+                    project_id=project_flow_id,
+                    req=request,
+                    count=count,
+                    on_checkpoint=state.observe_checkpoint,
+                )
+
+            local_refs = req.ref_paths
+            images, req = await generate_reusing_uploads(
+                client,
+                req,
+                recorder=recorder,
+                profile_name=worker.profile_name,
+                profile_dir=state.profile_dir,
+                project=project,
+                generate=_generate,
+            )
+            state.req = req
+            recorder.verify_media_attribution(profile_name=worker.profile_name, images=images)
+            flow_media_id = images[0].media_name if images else None
+            input_media_ids = [r.name for r in req.refs] if hasattr(req, "refs") else []
+            saved_paths = await _download_generated_images(
+                client,
+                worker,
+                task,
+                state,
+                recorder,
+                project,
+                project_created,
+                req,
+                images,
+                input_media_ids,
+            )
+            recorded_op_id = _record_generated_images_checked(
+                recorder,
+                profile_name=worker.profile_name,
+                profile_dir=state.profile_dir,
+                project=project,
+                project_created=project_created,
+                request=req,
+                images=images,
+                saved_paths=saved_paths,
+                input_media_ids=input_media_ids,
+                operation_kind=task.task_type,
+            )
+            result_warnings = saved_images_warnings(req, images, saved_paths, local_refs)
+    except Exception as exc:
+        logger.warning("Failed during image generation or recording", exc_info=exc)
+        raise
+
+    worker._complete_image_task(  # pyright: ignore[reportPrivateUsage]
+        task.task_id,
+        flow_media_id=flow_media_id,
+        recorded_op_id=recorded_op_id,
+        images=images,
+        save_checkpoint=state.save_checkpoint,
+        saved_count=len(saved_paths),
+        result_warnings=result_warnings,
+    )
+
+
+async def _run_video_task(worker: FlowWorker, task: QueueTask, state: _TaskRunState) -> None:
+    req = _apply_configured_video_cap(
+        cast("GenerateVideoRequest", task.decoded.request)
+        if task.decoded is not None
+        else worker._build_video_request(task.payload),  # pyright: ignore[reportPrivateUsage]
+        state.settings,
+    )
+    state.req = req
+    project_id = task.payload.get("project_id")
+    video_recorder = recorder = OperationRecorder(
+        DataRepository(worker.db), prompt_mode=state.settings.history_prompts
+    )
+    state.recorder = recorder
+    _check_video_out_file(task.payload, state.out_dir)
+    check_request_models(state.profile_dir, [req.model])
+    visibility = await video_client_visibility(
+        state.settings, state.profile_dir, request=req, transport=state.transport
+    )
+    try:
+        async with FlowApiClient(
+            profile_dir=state.profile_dir,
+            visibility=visibility,
+            transport=state.transport,
+            out_dir=state.out_dir,
+            settings=state.settings,
+        ) as client:
+            project_name = task.payload.get("project_name")
+            if project_id is None and project_name:
+                created = await client.create_project(title=project_name)
+                project_id = state.use_created_project(created)
+            from gflow_cli.services.mentions import resolve_and_apply
+
+            req = await resolve_and_apply(
+                client,
+                req,
+                path="video",
+                project_id=project_id,
+                tool_specs=tuple(task.payload.get("tool_specs", ())),
+                quiet=True,
+                warning_sink=state.pre_submit_warnings,
+            )
+            state.req = req
+            state.save_pre_submit_warnings()
+
+            def on_started(started: VideoStarted) -> None:
+                state.started_media_ids.append(started.media_id)
+                try:
+                    video_recorder.record_started_video(
+                        profile_name=worker.profile_name,
+                        profile_dir=state.profile_dir,
+                        request=req,
+                        started=started,
+                    )
+                except Exception as exc:
+                    logger.warning("Failed to record started video", exc_info=exc)
+
+            result = await client.generate_video(
+                req=req,
+                project_id=project_id,
+                out_dir=state.out_dir,
+                download=True,
+                on_started=on_started,
+                on_checkpoint=state.observe_checkpoint,
+            )
+            flow_media_id = result.status.media_id
+
+        output_file_val = task.payload.get("output_file")
+        result = relocate_and_record_completed_video(
+            recorder,
+            profile_name=worker.profile_name,
+            profile_dir=state.profile_dir,
+            request=req,
+            result=result,
+            output_file=Path(output_file_val) if output_file_val else None,
+            on_error=lambda exc, _item: logger.warning(
+                "Failed to record completed video", exc_info=exc
+            ),
+            cloud_info_fn=cloud_info_from_path,
+            output_root=state.out_dir,
+        )
+        raise_if_video_failed(result, flow_media_id)
+    except Exception as exc:
+        logger.warning("Failed during video generation or recording", exc_info=exc)
+        raise
+
+    worker.repo.update_task_status(task.task_id, status="completed", flow_media_id=flow_media_id)
+    logger.info(_TASK_COMPLETED, task_id=task.task_id, flow_media_id=flow_media_id)
+
+
+async def _run_clip_task(worker: FlowWorker, task: QueueTask, state: _TaskRunState) -> None:
+    state.req = task.decoded.request if task.decoded is not None else None
+    runner = {
+        "extend": partial(
+            worker._run_video_extend_task,  # pyright: ignore[reportPrivateUsage]
+            use_created_project=state.use_created_project,
+        ),
+        "edit": partial(
+            worker._run_video_edit_task,  # pyright: ignore[reportPrivateUsage]
+            built_requests=state.built_requests,
+            pre_submit_warnings=state.pre_submit_warnings,
+            save_pre_submit_warnings=state.save_pre_submit_warnings,
+            use_created_project=state.use_created_project,
+        ),
+        "movie": worker._run_movie_task,  # pyright: ignore[reportPrivateUsage]
+    }[task.task_type]
+    recorder = OperationRecorder(
+        DataRepository(worker.db), prompt_mode=state.settings.history_prompts
+    )
+    state.recorder = recorder
+    flow_media_id, final_checkpoint = _unpack_clip_outcome(
+        await runner(
+            task=task,
+            recorder=recorder,
+            profile_dir=state.profile_dir,
+            transport=state.transport,
+            out_dir=state.out_dir,
+            settings=state.settings,
+            checkpoint_project_id=state.checkpoint_project_id,
+            started_media_ids=state.started_media_ids,
+            observe_checkpoint=state.observe_checkpoint,
+        )
+    )
+    worker.repo.update_task_status(
+        task.task_id,
+        status="completed",
+        flow_media_id=flow_media_id,
+        checkpoint=final_checkpoint,
+    )
+    logger.info(_TASK_COMPLETED, task_id=task.task_id, flow_media_id=flow_media_id)
+
+
+def _handle_task_failure(
+    worker: FlowWorker, task: QueueTask, state: _TaskRunState, exc: Exception
+) -> None:
+    logger.exception(
+        "Task execution failed",
+        task_id=task.task_id,
+        task_type=task.task_type,
+        exc_info=exc,
+    )
+    error_payload = error_payload_for(exc)
+    failed_req = next(reversed(state.built_requests), state.req)
+    try:
+        op_kind: OperationKind | None = OperationKind(task.task_type)
+    except ValueError:
+        op_kind = None
+    if op_kind is not None:
+        if isinstance(failed_req, GenerateVideoRequest):
+            op_kind = OperationKind(failed_req.mode.value)
+        record_failed_operation_safe(
+            state.recorder,
+            logger=logger,
+            profile_name=worker.profile_name,
+            profile_dir=state.profile_dir,
+            command=f"worker {task.task_type}",
+            mode=op_kind,
+            exc=exc,
+            request=failed_req
+            if isinstance(
+                failed_req, (GenerateImageRequest, GenerateVideoRequest, EditVideoRequest)
+            )
+            else None,
+            flow_project_id=state.checkpoint_project_id[0],
+            flow_media_ids=state.started_media_ids,
+        )
+    worker.repo.update_task_status(
+        task.task_id,
+        status=worker.failure_status(task.task_id, exc, error_payload),
+        error=error_payload,
+        flow_media_id=state.started_media_ids[0] if state.started_media_ids else None,
+        only_from=("processing",) if isinstance(exc, TaskCancelledError) else (),
+    )
+
+
 class FlowWorker:
     def __init__(self, profile_name: str, db_path: str):
         self.profile_name = profile_name
@@ -499,7 +995,7 @@ class FlowWorker:
             status="completed",
             flow_media_id=flow_media_id,
         )
-        logger.info("Task completed successfully", task_id=task_id, flow_media_id=flow_media_id)
+        logger.info(_TASK_COMPLETED, task_id=task_id, flow_media_id=flow_media_id)
 
     async def process_task(self, task: QueueTask) -> None:
         """Execute an ALREADY-CLAIMED (processing) task.
@@ -511,512 +1007,22 @@ class FlowWorker:
         (when the caller went through a claim) carries the request validated
         at claim time, so the payload mapping is not re-derived here.
         """
-        # Per-task correlation rebind: the process-wide CLI binding would give
-        # every task's IncidentRecorder the same correlation id (colliding
-        # incident ids across tasks with one failure fingerprint). Tasks run
-        # strictly sequentially in this loop, so the cross-task-leakage concern
-        # that keeps binding out of concurrent async tasks (spec C6) does not
-        # apply; the sanitized task id makes bundles joinable to queue rows.
-        safe_task_id = re.sub(r"[^A-Za-z0-9_-]", "-", task.task_id)[:40] or "task"
-        structlog.contextvars.bind_contextvars(
-            correlation_id=f"wk-{safe_task_id}",
-            cli_command=f"worker {task.task_type}",
-        )
-        logger.info(
-            "Processing task",
-            task_id=task.task_id,
-            task_type=task.task_type,
-            profile_name=self.profile_name,
-        )
-
-        prompt_files.set(task.payload.get("prompt_files") or {})
-        claimant = task.claimant or f"worker:{self.profile_name}:{os.getpid()}"
-        # Mutable holder so the observer sees the project id once it is resolved —
-        # an image task may auto-create its Flow project inside the client block.
-        checkpoint_project_id: list[str | None] = [task.payload.get("project_id")]
-        pre_submit_warnings: list[dict[str, str]] = []
-
-        def save_checkpoint(
-            phase: str,
-            *,
-            may_have_spent: bool,
-            operation_id: str | None = None,
-            media_ids: tuple[str, ...] = (),
-            workflow_ids: tuple[str, ...] = (),
-            catalog_operation_id: str | None = None,
-            missing_media_ids: tuple[str, ...] = (),
-            result_warnings: list[dict[str, Any]] | None = None,
-        ) -> None:
-            # Observer-exception policy (C1 deferred decision): a checkpoint-persist
-            # failure MUST NOT abort a generation already in flight — that would
-            # waste a submit. Log and continue. Every write routes through
-            # update_checkpoint -> make_checkpoint_document (the redaction allow-list).
-            try:
-                self.repo.update_checkpoint(
-                    task.task_id,
-                    claimant=claimant,
-                    phase=phase,
-                    may_have_spent=may_have_spent,
-                    project_id=checkpoint_project_id[0],
-                    operation_id=operation_id,
-                    media_ids=media_ids,
-                    workflow_ids=workflow_ids,
-                    catalog_operation_id=catalog_operation_id,
-                    missing_media_ids=missing_media_ids,
-                    result_warnings=[*(result_warnings or ()), *pre_submit_warnings],
-                )
-            except Exception as exc:
-                logger.warning(
-                    "checkpoint_persist_failed",
-                    task_id=task.task_id,
-                    phase=phase,
-                    exc_info=exc,
-                )
-
-        def _save_pre_submit_warnings() -> None:
-            """Keep these warnings even if the task fails before submitting."""
-            if pre_submit_warnings:
-                save_checkpoint("claimed", may_have_spent=False)
-
-        def _use_created_project(project: ProjectInfo) -> str:
-            checkpoint_project_id[0] = project.project_id
-            pre_submit_warnings.extend(project.title_warnings())
-            _save_pre_submit_warnings()
-            return project.project_id
-
-        observe_checkpoint = self.checkpoint_observer(
-            task.task_id,
-            claimant,
-            checkpoint_project_id,
-            save_checkpoint,
-            result_warnings=pre_submit_warnings,
-        )
-
-        # Pre-submit checkpoint: nothing spent yet. A crash/cancel before the
-        # observer fires classifies as a safe failure (queue.classify_interrupted).
-        save_checkpoint("claimed", may_have_spent=False)
-
-        settings = with_browser_visibility(get_settings(), codec.browser_visibility(task.payload))
-        profile_dir = settings.profile_subdir(task.profile_name)
-        transport = task.payload.get("transport", settings.transport)
-        out_dir = (
-            Path(task.payload["out_dir"]) if "out_dir" in task.payload else settings.output_dir
-        )
-
-        # #341: bound before the try so the failure funnel below can persist a
-        # FAILED operation with whatever context was reached before the raise.
-        req: (
-            GenerateImageRequest
-            | GenerateVideoRequest
-            | MigratedExtendRequest
-            | EditVideoRequest
-            | codec.MovieTaskRequest
-            | None
-        ) = None
-        recorder: OperationRecorder | None = None
-        started_media_ids: list[str] = []
-        # The request a clip task actually built (after a prompt tool), for its failure row.
-        built_requests: list[Any] = []
-
+        state = _init_task_state(self, task)
         try:
-            _check_tool_specs(task)
+            await _check_queued_inputs(task)
             if task.task_type in ("t2i", "i2i"):
-                req = (
-                    cast("GenerateImageRequest", task.decoded.request)
-                    if task.decoded is not None
-                    else self._build_image_request(task.payload)
-                )
-                count = task.payload.get("count", 1)
-                project_id = task.payload.get("project_id")
-
-                recorder = OperationRecorder(
-                    DataRepository(self.db), prompt_mode=settings.history_prompts
-                )
-                _check_image_out_file(task.payload, count, out_dir)
-                check_request_models(profile_dir, [req.model])
-                try:
-                    async with FlowApiClient(
-                        profile_dir=profile_dir,
-                        visibility=image_visibility(
-                            settings, req, project_id=project_id, transport=transport
-                        ),
-                        transport=transport,
-                        out_dir=out_dir,
-                        # Reuse the cached settings: a bare Settings() in the client
-                        # would re-read .env files live per task and could disagree
-                        # with the task parameters derived from get_settings().
-                        settings=settings,
-                    ) as client:
-                        # `project_name` is the key both producers write (mcp/tools.py and
-                        # the CLI); this read was `project_title`, which nothing has ever
-                        # written, so every agent-supplied name was silently dropped (#628).
-                        project_title = task.payload.get("project_name", "gflow-cli images")
-                        project_created = not project_id
-                        if project_id:
-                            project_flow_id = project_id
-                            project = ProjectInfo(project_id=project_id, title=project_title)
-                        else:
-                            project = await client.create_project(title=project_title)
-                            project_flow_id = _use_created_project(project)
-
-                        # Resolve @-mentions and expand --tool specs (shared helper).
-                        from gflow_cli.services.mentions import resolve_and_apply
-
-                        req = await resolve_and_apply(
-                            client,
-                            req,
-                            path="image",
-                            project_id=project_flow_id,
-                            tool_specs=tuple(task.payload.get("tool_specs", ())),
-                            quiet=True,
-                            warning_sink=pre_submit_warnings,
-                        )
-                        _save_pre_submit_warnings()
-
-                        async def _generate(request: GenerateImageRequest) -> list[GeneratedImage]:
-                            if count == 1:
-                                img = await client.generate_image(
-                                    project_id=project_flow_id,
-                                    req=request,
-                                    on_checkpoint=observe_checkpoint,
-                                )
-                                return [img]
-                            return await client.generate_images_batch(
-                                project_id=project_flow_id,
-                                req=request,
-                                count=count,
-                                on_checkpoint=observe_checkpoint,
-                            )
-
-                        local_refs = req.ref_paths  # #1534: an uploaded ref keeps no local path
-                        # #772: a local ref goes into the project once; later tasks mention it.
-                        images, req = await generate_reusing_uploads(
-                            client,
-                            req,
-                            recorder=recorder,
-                            profile_name=self.profile_name,
-                            profile_dir=profile_dir,
-                            project=project,
-                            generate=_generate,
-                        )
-
-                        recorder.verify_media_attribution(
-                            profile_name=self.profile_name, images=images
-                        )
-
-                        flow_media_id = images[0].media_name if images else None
-
-                        output_file_val = task.payload.get("output_file")
-                        output_file = Path(output_file_val) if output_file_val else None
-
-                        input_media_ids = [r.name for r in req.refs] if hasattr(req, "refs") else []
-                        saved_paths: list[Path] = []
-                        try:
-                            for i, img in enumerate(images, start=1):
-                                if output_file is not None:
-                                    # #1489: numbered whenever several were asked for
-                                    if req.count == 1:
-                                        target = output_file
-                                    else:
-                                        target = numbered_path(output_file, i)
-                                    _ensure_post_gen_output_parent(target, output_root=out_dir)
-                                else:
-                                    target = image_output_path(
-                                        settings.output_dir, job_id=img.media_name, index=i
-                                    )
-                                saved = await client.download_image(
-                                    img,
-                                    target,
-                                    **({"output_root": out_dir} if output_file is not None else {}),
-                                )
-                                saved_paths.append(saved)
-                        except BaseException as exc:
-                            # #1477: some files saved -> a partial result; the task completes.
-                            if partial_missing_ids(images, saved_paths, exc) is None:
-                                # #1035: Flow generated these; only the local copy
-                                # failed. The failure funnel below turns this STARTED
-                                # row FAILED and puts the first id on the task row.
-                                started_media_ids.extend(
-                                    record_undownloaded_images_safe(
-                                        recorder,
-                                        logger=logger,
-                                        profile_name=self.profile_name,
-                                        profile_dir=profile_dir,
-                                        project=project,
-                                        project_created=project_created,
-                                        request=req,
-                                        images=images,
-                                        saved_paths=saved_paths,
-                                        input_media_ids=input_media_ids,
-                                        operation_kind=task.task_type,
-                                    )
-                                )
-                                raise
-
-                        try:
-                            recorded_op_id = recorder.record_generated_images(
-                                profile_name=self.profile_name,
-                                profile_dir=profile_dir,
-                                project=project,
-                                project_created=project_created,
-                                request=req,
-                                images=images,
-                                saved_paths=saved_paths,
-                                input_media_ids=input_media_ids,
-                                operation_kind=task.task_type,
-                                cloud_storage_infos=[cloud_info_from_path(p) for p in saved_paths],
-                            )
-                        except DataStoreError as exc:
-                            # Collision escalation (issue #281/#282, consolidated):
-                            # delegates the route-scoped escalation decision to the
-                            # shared helper — a DataIntegrityError whose route is the
-                            # asset-collision constraint raises MediaAttributionError
-                            # (a more specific failure than the original exc); any
-                            # other DataIntegrityError, or a plain DataStoreError,
-                            # returns normally from the helper and falls through to
-                            # the bare `raise` below, re-raising the ORIGINAL
-                            # exception unchanged. Unlike cli_image.py/image_batch.py
-                            # there is no silent warn-and-continue here — the worker
-                            # always fails the task on any record_generated_images
-                            # exception (see escalate_asset_collision's docstring for
-                            # the route-scoping rationale, shared with the other two
-                            # call sites: cli_image._record_generated_images_safe /
-                            # image_batch._try_record_images).
-                            if isinstance(exc, DataIntegrityError):
-                                escalate_asset_collision(
-                                    exc, images=images, saved_paths=saved_paths
-                                )
-                            raise
-                        result_warnings = saved_images_warnings(
-                            req, images, saved_paths, local_refs
-                        )
-                except Exception as exc:
-                    logger.warning("Failed during image generation or recording", exc_info=exc)
-                    raise
-
-                self._complete_image_task(
-                    task.task_id,
-                    flow_media_id=flow_media_id,
-                    recorded_op_id=recorded_op_id,
-                    images=images,
-                    save_checkpoint=save_checkpoint,
-                    saved_count=len(saved_paths),
-                    result_warnings=result_warnings,
-                )
-
+                await _run_image_task(self, task, state)
             elif task.task_type in ("t2v", "i2v", "r2v"):
-                # The configured cap is resolved once, before the route: a capped job takes
-                # the UI route, headless only for an explicit measured key (#1554).
-                req = _apply_configured_video_cap(
-                    cast("GenerateVideoRequest", task.decoded.request)
-                    if task.decoded is not None
-                    else self._build_video_request(task.payload),
-                    settings,
-                )
-                project_id = task.payload.get("project_id")
-
-                # Non-optional alias for the closure below (`recorder` is
-                # declared Optional at method scope for the #341 failure funnel).
-                video_recorder = recorder = OperationRecorder(
-                    DataRepository(self.db), prompt_mode=settings.history_prompts
-                )
-                _check_video_out_file(task.payload, out_dir)  # after both, so it is recorded
-                check_request_models(profile_dir, [req.model])
-                visibility = await video_client_visibility(
-                    settings,
-                    profile_dir,
-                    request=req,
-                    transport=transport,
-                )
-                try:
-                    async with FlowApiClient(
-                        profile_dir=profile_dir,
-                        visibility=visibility,
-                        transport=transport,
-                        out_dir=out_dir,
-                        settings=settings,  # same rationale as the image path above
-                    ) as client:
-                        # #864: as `gflow video t2v --project-name` does. Without a
-                        # name, client.generate_video creates the project itself.
-                        project_name = task.payload.get("project_name")
-                        if project_id is None and project_name:
-                            created = await client.create_project(title=project_name)
-                            project_id = _use_created_project(created)
-                        # Resolve @-mentions and expand --tool specs (shared helper).
-                        from gflow_cli.services.mentions import resolve_and_apply
-
-                        req = await resolve_and_apply(
-                            client,
-                            req,
-                            path="video",
-                            project_id=project_id,
-                            tool_specs=tuple(task.payload.get("tool_specs", ())),
-                            quiet=True,
-                            warning_sink=pre_submit_warnings,
-                        )
-                        _save_pre_submit_warnings()
-
-                        def on_started(started: VideoStarted) -> None:
-                            started_media_ids.append(started.media_id)
-                            try:
-                                video_recorder.record_started_video(
-                                    profile_name=self.profile_name,
-                                    profile_dir=profile_dir,
-                                    request=req,
-                                    started=started,
-                                )
-                            except Exception as exc:
-                                logger.warning("Failed to record started video", exc_info=exc)
-
-                        result = await client.generate_video(
-                            req=req,
-                            project_id=project_id,
-                            out_dir=out_dir,
-                            download=True,
-                            on_started=on_started,
-                            on_checkpoint=observe_checkpoint,
-                        )
-                        flow_media_id = result.status.media_id
-
-                    output_file_val = task.payload.get("output_file")
-                    result = relocate_and_record_completed_video(
-                        recorder,
-                        profile_name=self.profile_name,
-                        profile_dir=profile_dir,
-                        request=req,
-                        result=result,
-                        output_file=Path(output_file_val) if output_file_val else None,
-                        on_error=lambda exc, _item: logger.warning(
-                            "Failed to record completed video", exc_info=exc
-                        ),
-                        cloud_info_fn=cloud_info_from_path,
-                        output_root=out_dir,
-                    )
-                    raise_if_video_failed(result, flow_media_id)
-                except Exception as exc:
-                    logger.warning("Failed during video generation or recording", exc_info=exc)
-                    raise
-
-                self.repo.update_task_status(
-                    task.task_id,
-                    status="completed",
-                    flow_media_id=flow_media_id,
-                )
-                logger.info(
-                    "Task completed successfully", task_id=task.task_id, flow_media_id=flow_media_id
-                )
-
+                await _run_video_task(self, task, state)
             elif task.task_type in ("extend", "edit", "movie"):
-                # Kept for the failure record below: the edit's prompt and model.
-                req = task.decoded.request if task.decoded is not None else None
-                run_clip_task = {
-                    "extend": partial(
-                        self._run_video_extend_task,
-                        use_created_project=_use_created_project,
-                    ),
-                    "edit": partial(
-                        self._run_video_edit_task,
-                        built_requests=built_requests,
-                        pre_submit_warnings=pre_submit_warnings,
-                        save_pre_submit_warnings=_save_pre_submit_warnings,
-                        use_created_project=_use_created_project,
-                    ),
-                    "movie": self._run_movie_task,
-                }[task.task_type]
-                recorder = OperationRecorder(
-                    DataRepository(self.db), prompt_mode=settings.history_prompts
-                )
-                flow_media_id, final_checkpoint = _unpack_clip_outcome(
-                    await run_clip_task(
-                        task=task,
-                        recorder=recorder,
-                        profile_dir=profile_dir,
-                        transport=transport,
-                        out_dir=out_dir,
-                        settings=settings,
-                        checkpoint_project_id=checkpoint_project_id,
-                        started_media_ids=started_media_ids,
-                        observe_checkpoint=observe_checkpoint,
-                    )
-                )
-                self.repo.update_task_status(
-                    task.task_id,
-                    status="completed",
-                    flow_media_id=flow_media_id,
-                    checkpoint=final_checkpoint,
-                )
-                logger.info(
-                    "Task completed successfully", task_id=task.task_id, flow_media_id=flow_media_id
-                )
+                await _run_clip_task(self, task, state)
             else:
                 raise ValueError(f"Unknown task type: {task.task_type}")
-
         except asyncio.CancelledError:
-            # Cooperative cancellation: persist a truthful terminal state from the
-            # checkpoint reached (pre-submit -> failed; after submit_attempted ->
-            # indeterminate — a submitted task is NEVER silently failed and NEVER
-            # resubmitted), then re-raise so the poll loop / lifespan sees the ack.
             self.settle_cancelled(task.task_id)
             raise
-
         except Exception as exc:
-            logger.exception(
-                "Task execution failed",
-                task_id=task.task_id,
-                task_type=task.task_type,
-                exc_info=exc,
-            )
-
-            error_payload = error_payload_for(exc)
-            failed_req = next(reversed(built_requests), req)
-
-            # #341: mirror the queue's failure record into the operations table
-            # (single authoritative failure history). Skipped for unknown task
-            # types — they never reached a generation.
-            try:
-                op_kind: OperationKind | None = OperationKind(task.task_type)
-            except ValueError:
-                op_kind = None
-            if op_kind is not None:
-                # Prefer the mode the STARTED row was written with (the built
-                # request's mode) over task_type — they can disagree when the
-                # payload omits 'mode', and the STARTED-row lookup filters on it.
-                if isinstance(failed_req, GenerateVideoRequest):
-                    op_kind = OperationKind(failed_req.mode.value)
-                record_failed_operation_safe(
-                    recorder,
-                    logger=logger,
-                    profile_name=self.profile_name,
-                    profile_dir=profile_dir,
-                    command=f"worker {task.task_type}",
-                    mode=op_kind,
-                    exc=exc,
-                    request=failed_req
-                    if isinstance(
-                        failed_req,
-                        (GenerateImageRequest, GenerateVideoRequest, EditVideoRequest),
-                    )
-                    else None,
-                    flow_project_id=checkpoint_project_id[0],
-                    flow_media_ids=started_media_ids,
-                )
-
-            self.repo.update_task_status(
-                task.task_id,
-                status=self.failure_status(task.task_id, exc, error_payload),
-                error=error_payload,
-                # #895: a generation can finish, and bill, and then lose its download.
-                # The media id is the only handle an agent has on that clip, and the
-                # success branch already records it (see `status="completed"` above) --
-                # omitting it here left the failed row's `flow_media_id` NULL, so the
-                # agent's only copy was a UUID buried in English inside
-                # `remediation_hint`. `update_task_status` COALESCEs, so a task that
-                # failed before any media id existed still writes NULL, as before.
-                flow_media_id=started_media_ids[0] if started_media_ids else None,
-                # The submit gate stopped it: whoever settled the row (an abort, or startup
-                # recovery in another process) already wrote its record. Keep that record.
-                only_from=("processing",) if isinstance(exc, TaskCancelledError) else (),
-            )
+            _handle_task_failure(self, task, state, exc)
 
     def settle_cancelled(self, task_id: str, only_from: tuple[str, ...] = ()) -> None:
         """Record a cancelled job's truthful state from the checkpoint it reached.
