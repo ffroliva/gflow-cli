@@ -1,4 +1,4 @@
-"""Enforce the locale-invariant selector rule in AGENTS.md on transport source."""
+"""Enforce the locale-invariant selector rule in AGENTS.md on package source."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-TRANSPORTS = Path(__file__).parents[3] / "src/gflow_cli/api/transports"
+PACKAGE = Path(__file__).parents[3] / "src/gflow_cli"
+TRANSPORTS = PACKAGE / "api/transports"
 # Re-recording an existing contract must not silently add more label selectors.
 CONTRACTS = {"_ui_common.py": ("ui_transport", 72), "_video_common.py": ("video_mixin", 10)}
 LABEL_DIGESTS = {
@@ -40,8 +41,10 @@ ICON = re.compile(
     r"personal_recommendations|play_circle|right_panel_open|settings_2|tune|upload|videocam|"
     r"voice_selection)\1\s*\)"
 )
+CHOOSER = "package:api/_flow_bootstrap.py:_handle_account_chooser"
 # Each entry permits one use of a measured token or user input in its original scope.
 TOKEN_EXPRESSIONS = {
+    CHOOSER: ['page.get_by_text(re.compile(rf"^{re.escape(email)}$", re.IGNORECASE))'],
     "_mc_common.py": [
         """(f"{AGENT_PANEL} button:not(flow-creative-agent-prompt-box button)"""
         """:has(mat-icon:text-is('{ligature}'))" for ligature in ("right_panel_close", "close"))"""
@@ -188,17 +191,46 @@ def _translated_units(tree: ast.Module) -> Iterator[int]:
                     yield node.lineno
 
 
+def _reads_recorded_email(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """The profile read must be the first and only binding of the fallback address."""
+    # Arguments, aliases, except clauses and pattern captures can bind without Name(Store).
+    references = sorted(
+        (
+            node
+            for node in ast.walk(fn)
+            if any(
+                getattr(node, key, None) == "email"
+                for key in ("id", "arg", "name", "asname", "rest")
+            )
+        ),
+        key=lambda node: (node.lineno, node.col_offset),
+    )
+    return all(
+        isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) for node in references[1:]
+    ) and any(
+        isinstance(stmt, ast.Assign)
+        and stmt.targets == references[:1]
+        and ast.unparse(stmt.value) == "read_account_file(self.profile_dir)"
+        for stmt in fn.body
+    )
+
+
 def _label_lines(source: str, path: str = "") -> list[int]:
     pinned, remaining = _contract(path)
     tree = ast.parse(source)
     lines = set(_translated_units(tree)) if path == "_mc_common.py" else set()
+    # A second definition with the same name cannot renew a consumed allowance.
+    scopes = {k: _tokens(k) for k in TOKEN_EXPRESSIONS if k.startswith(f"{path}:")}
 
     def scan(node: ast.AST, legacy: str, tokens: list[str]) -> None:
         nonlocal remaining
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             return  # docstrings
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            tokens = _tokens(f"{path}:{node.name}")
+            key = f"{path}:{node.name}"
+            tokens = scopes.get(key, [])
+            if key == CHOOSER and not _reads_recorded_email(node):
+                tokens = []
         elif isinstance(node, (ast.JoinedStr, ast.GeneratorExp)) and _consume_token(tokens, node):
             return
         elif isinstance(node, ast.Call) and any(
@@ -463,12 +495,97 @@ def test_numeric_patterns_with_escaped_code_points(escape: str) -> None:
     assert not _label_lines(source, "_mc_common.py")
 
 
+def _label_locations(package: Path) -> Iterator[str]:
+    transports = package / "api/transports"
+    for path in sorted(package.rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        relative = path.relative_to(package).as_posix()
+        # Only transport files may inherit the historical fixture and token budgets.
+        scope = (
+            path.relative_to(transports).as_posix()
+            if path.is_relative_to(transports)
+            else f"package:{relative}"
+        )
+        for line in _label_lines(source, scope):
+            yield f"{relative}:{line}"
+
+
+def test_package_guard_scans_browser_code_outside_transports(tmp_path: Path) -> None:
+    (tmp_path / "api/transports").mkdir(parents=True)
+    (tmp_path / "api/_ui_common.py").write_text(
+        """NEW_PROJECT_SELECTORS = ("button:has-text('New project')",)""", encoding="utf-8"
+    )
+    (tmp_path / "auth").mkdir()
+    (tmp_path / "auth/chooser.py").write_text(
+        'page.get_by_role("button", name="Enregistrer")', encoding="utf-8"
+    )
+    assert list(_label_locations(tmp_path)) == ["api/_ui_common.py:1", "auth/chooser.py:1"]
+
+
+def test_chooser_email_exception_is_scoped_and_anchored(tmp_path: Path) -> None:
+    (tmp_path / "api/transports").mkdir(parents=True)
+    call = 'page.get_by_text(re.compile(rf"^{re.escape(email)}$", re.IGNORECASE))'
+    source = (
+        "async def _handle_account_chooser(self, page):\n"
+        "    email = read_account_file(self.profile_dir)\n"
+        f"    {call}\n    {call}\n"
+    )
+    bootstrap = "api/_flow_bootstrap.py"
+    (tmp_path / bootstrap).write_text(source + source, encoding="utf-8")
+    (tmp_path / "api/transports/_flow_bootstrap.py").write_text(source, encoding="utf-8")
+    assert list(_label_locations(tmp_path)) == [
+        "api/_flow_bootstrap.py:4",
+        "api/_flow_bootstrap.py:7",
+        "api/_flow_bootstrap.py:8",
+        "api/transports/_flow_bootstrap.py:3",
+        "api/transports/_flow_bootstrap.py:4",
+    ]
+    for fragment in ("^", "$", "re.escape", "_handle_account_chooser"):
+        changed = source.replace(fragment, "other" if fragment.startswith("_") else "")
+        assert _label_lines(changed, f"package:{bootstrap}") == [3, 4]
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    ['email = "Next"', 'email = read_account_file(self.profile_dir)\n    email = "Next"'],
+)
+def test_chooser_cannot_match_a_display_word_bound_to_email(assignment: str) -> None:
+    source = (
+        "async def _handle_account_chooser(self, page):\n"
+        f"    {assignment}\n"
+        '    page.get_by_text(re.compile(rf"^{re.escape(email)}$", re.IGNORECASE))'
+    )
+    assert _label_lines(source, "package:api/_flow_bootstrap.py")
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        '(lambda email: {call})("Next")',
+        'match "Next":\n        case email:\n            {call}',
+        "try:\n        pass\n    except ValueError as email:\n        {call}",
+    ],
+)
+def test_chooser_cannot_shadow_the_recorded_address(lookup: str) -> None:
+    call = 'page.get_by_text(re.compile(rf"^{re.escape(email)}$", re.IGNORECASE))'
+    source = (
+        "async def _handle_account_chooser(self, page):\n"
+        "    email = read_account_file(self.profile_dir)\n"
+        f"    {lookup.format(call=call)}"
+    )
+    assert _label_lines(source, "package:api/_flow_bootstrap.py")
+
+
+def test_chooser_cannot_consume_a_default_before_reading_the_profile() -> None:
+    source = (
+        'async def _handle_account_chooser(self, page, email="Next"):\n'
+        '    page.get_by_text(re.compile(rf"^{re.escape(email)}$", re.IGNORECASE))\n'
+        "    email = read_account_file(self.profile_dir)"
+    )
+    assert _label_lines(source, "package:api/_flow_bootstrap.py")
+
+
 def test_transport_selectors_do_not_introduce_display_labels() -> None:
     assert TRANSPORTS.is_dir()
-    violations = []
-    for path in sorted(TRANSPORTS.rglob("*.py")):
-        source = path.read_text(encoding="utf-8")
-        relative = path.relative_to(TRANSPORTS).as_posix()
-        for line in _label_lines(source, relative):
-            violations.append(f"{relative}:{line}")
+    violations = list(_label_locations(PACKAGE))
     assert not violations, "Use structural anchors instead of UI labels at " + ", ".join(violations)
