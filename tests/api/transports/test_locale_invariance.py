@@ -38,7 +38,7 @@ ICON = re.compile(
     r"crop_landscape|crop_original|crop_portrait|crop_square|dashboard|delete|download|"
     r"edit_square|grid_view|image|keyboard_double_arrow_right|left_panel_close|left_panel_open|"
     r"personal_recommendations|play_circle|right_panel_open|settings_2|tune|upload|videocam|"
-    r"voice_selection)\s*\1\s*\)"
+    r"voice_selection)\1\s*\)"
 )
 # Each entry permits one use of a measured token or user input in its original scope.
 TOKEN_EXPRESSIONS = {
@@ -151,13 +151,8 @@ def _regex_literal(match: re.Match[str]) -> str:
     escape = match[1]
     if not escape:
         return " "
-    if escape.isdigit():
-        digits = escape
-        if (len(digits) == 3 or digits.startswith("0")) and all(
-            digit in "01234567" for digit in digits
-        ):
-            return chr(int(digits, 8))
-        return " "
+    if escape.isdigit():  # Only octal escapes enter this group. Backreferences do not.
+        return chr(int(escape, 8))
     try:
         if escape.startswith("N{"):
             return unicodedata.lookup(escape[2:-1])
@@ -174,10 +169,11 @@ def _translated_units(tree: ast.Module) -> Iterator[int]:
         doc = ast.get_docstring(fn, clean=False)
         for node in ast.walk(fn):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value != doc:
-                # Decode once so escaped brackets cannot hide words as a character class.
-                literal = re.sub(r"\[([^\x00-\x7f\]\\])\]", r"\1", node.value)
+                # Ignore structural ranges and resolution suffixes, never arbitrary classes.
+                literal = node.value.replace("[pPkKxX]", " ")
+                literal = literal.replace(r"[\u3400-\u9fff\uac00-\ud7a3]", " ")
                 literal = re.sub(
-                    r"\[(?:\\.|[^\]\\])*\]|\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|"
+                    r"\[(?:[a-zA-Z]-[a-zA-Z])+\]|\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|"
                     r"x[0-9a-fA-F]{2}|N\{[^{}]+\}|(?:[0-7]{3}|0[0-7]{1,2}))|\\.",
                     _regex_literal,
                     literal,
@@ -230,6 +226,7 @@ def _label_lines(source: str, path: str = "") -> list[int]:
         """page.locator("button:has-text('Save')")""",
         """page.locator("button:has(i:has-text('Guardar'))")""",
         """page.locator("button:has(i:text('Guardar'))")""",
+        """page.locator("button:has(i:text-is('close '))")""",
         """page.locator("button:has(mat-icon:text-is('Save'))")""",
         """page.locator("button:has(i.google-symbols:text-is('guardar'))")""",
         """page.locator("button:has(i:text('save_now'))")""",
@@ -403,6 +400,10 @@ def test_escaped_translated_units_are_rejected(helper: str, pattern: str) -> Non
         r"(?:秒|초)$",
         r"(?:\u79d2|\ucd08)$",
         r"(?:[秒]|[초])$",
+        r"[秒초]$",
+        r"(?:[\u79d2]|[\ucd08])$",
+        r"[\u79d2\ucd08]$",
+        r"[\N{CJK UNIFIED IDEOGRAPH-79D2}\N{HANGUL SYLLABLE CO}]$",
     ],
 )
 def test_single_character_translated_units_are_rejected(pattern: str) -> None:
