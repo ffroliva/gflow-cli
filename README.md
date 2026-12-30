@@ -52,6 +52,7 @@ bash ./install.sh
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=ffroliva_gflow-cli&metric=coverage)](https://sonarcloud.io/component_measures?id=ffroliva_gflow-cli&metric=coverage)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ffroliva/gflow-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/ffroliva/gflow-cli)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/ffroliva/gflow-cli)
+[![锦造房 in the Chinese MCP Directory](https://img.shields.io/badge/%E4%B8%AD%E6%96%87MCP%E7%9B%AE%E5%BD%95-%E9%94%A6%E9%80%A0%E6%88%BF-8EA88D)](https://yuanshu.huodouai.com/mcp/entry/io.github.ffroliva--gflow-cli.html)
 
 <p align="center">
   <a href="https://trendshift.io/repositories/51593?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/51593" alt="ffroliva/gflow-cli on Trendshift" width="250" height="55"/></a>
