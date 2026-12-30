@@ -37,9 +37,11 @@ class _Jobs:
         self.ran: list[str] = []
         self.fail = False
         self.gate: asyncio.Event | None = None
+        self.started = asyncio.Event()
 
     async def __call__(self, worker: FlowWorker, task: QueueTask) -> None:
         self.ran.append(task.task_id)
+        self.started.set()
         if self.gate is not None:
             await self.gate.wait()
         if self.fail:
@@ -248,14 +250,21 @@ async def test_concurrent_calls_share_one_job(jobs: _Jobs) -> None:
 async def test_a_background_job_is_reported_while_it_runs_and_after(jobs: _Jobs) -> None:
     jobs.gate = asyncio.Event()
     first = await _image(wait=False)
-    await asyncio.sleep(0.05)
+    await asyncio.wait_for(jobs.started.wait(), timeout=5)
     again = await _image(wait=False)
     assert (again["status"], again["task_id"]) == ("pending", first["task_id"])
-    waiting = asyncio.create_task(_image(wait=True))
-    await asyncio.sleep(0.05)
-    assert not waiting.done()
-    jobs.gate.set()
-    assert (await waiting)["status"] == "completed"
+    real, queued_up = tools._execute_claimed, asyncio.Event()
+
+    async def execute(*args: Any) -> None:
+        queued_up.set()
+        await real(*args)
+
+    with patch("gflow_cli.mcp.tools._execute_claimed", execute):
+        waiting = asyncio.create_task(_image(wait=True))
+        await asyncio.wait_for(queued_up.wait(), timeout=5)
+        assert not waiting.done()
+        jobs.gate.set()
+        assert (await waiting)["status"] == "completed"
     await _settled()
     assert (await _image(wait=False))["status"] == "completed"
     assert len(jobs.ran) == 1
