@@ -116,6 +116,7 @@ bash ./install.sh
 | 命令 | v0.125.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `video assemble` | none | 本地 ffmpeg 处理 |
+| `video seam` | none | 本地视频分析 |
 | `video captions` | none | 本地 ffmpeg 处理 |
 | `image pptx` | none | 本地 SVG 转 PowerPoint |
 | `video transcribe` | none | 调用已配置的转写端点 |
@@ -134,6 +135,8 @@ bash ./install.sh
 | `reconcile` | none | 直接读取任务所在的 Flow 项目，确定结果未知的队列任务（[#1199](https://github.com/ffroliva/gflow-cli/issues/1199)） |
 | `auth renew` | none or headless | 以无头方式刷新已保存的会话，无需登录 |
 | `credits user` | none or headless | 已保存的会话被接受时直接读取；否则在该配置文件的浏览器中读取（`credits list` 同样） |
+| `collection list` | none or headless | 直接读取可用时不使用浏览器；否则使用无头的 flow.google.com 页面。`create`、`move`、`rename`、`delete` 同样；新建文件夹（`create`、`move --create-if-missing`）使用无头页面，除非设置 `GFLOW_CLI_WIRE_WRITES=1` 且直接写入可用 |
+| `setup` | none；登录时为 headed | 诊断不打开窗口；选择 Chrome 登录时会打开窗口 |
 | `video upscale` | none, else as above | 270p GIF、720p 原始文件和 Flow 已有的导出文件用已保存的会话直接读取；需要令牌的操作以无头模式运行；任何读取失败（包括限流）时同样如此（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 
 Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览器**重试一次**；第二次拒绝即为最终结果，只有设置了 `--browser-visibility headed`（或 `GFLOW_CLI_BROWSER_VISIBILITY=headed`）时才会打开有头窗口。已在 Windows 上测量；macOS 和 Linux 尚未测量。路由规则以及强制走 UI 路径的条件见 [BROWSER_MODES](docs/BROWSER_MODES.md)。

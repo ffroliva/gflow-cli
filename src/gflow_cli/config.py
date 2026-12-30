@@ -889,7 +889,9 @@ class Settings(BaseSettings):
             "never retried through the browser. Used only with the default direct_http "
             "transport (not under GFLOW_CLI_TRANSPORT=ui_automation or an experimental "
             "transport) and skipped under GFLOW_CLI_FLOW_HOST=labs.google. Other commands that "
-            "create a project keep the browser path. Default off on every platform: "
+            "create a project keep the browser path. `gflow collection create`, `collection "
+            "move --create-if-missing` and their MCP twins also make new folders directly, "
+            "whatever the transport and host settings. Default off on every platform: "
             "GFLOW_CLI_WIRE_WRITES=1 turns it on. On macOS reading the cookies can raise a "
             "Keychain prompt, as for GFLOW_CLI_WIRE_READS."
         ),
