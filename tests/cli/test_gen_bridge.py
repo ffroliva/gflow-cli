@@ -280,6 +280,17 @@ def test_image_gen_help_does_not_reuse_mode_only_wording() -> None:
     assert "use `gflow image t2i` instead" not in text
 
 
+def test_image_gen_keeps_the_shared_ui_mode_help() -> None:
+    from gflow_cli.cli_gen import image_gen
+    from gflow_cli.cli_image import i2i, t2i
+
+    descriptions = [
+        next(p for p in cmd.params if p.name == "ui_mode") for cmd in (t2i, i2i, image_gen)
+    ]
+    assert all(isinstance(p, click.Option) and p.help for p in descriptions)
+    assert len({p.help for p in descriptions}) == 1
+
+
 @pytest.mark.parametrize("name", ["reference_entities", "ui_mode"])
 def test_image_gen_help_keeps_t2is_single_prompt_limit(name: str) -> None:
     # Several prompts resolve to `image t2i`, which refuses these with more than one.

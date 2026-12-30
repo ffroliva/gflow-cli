@@ -81,9 +81,9 @@ def _render_text(report: DoctorReport) -> None:
     metavar="PROJECT_ID",
     default=None,
     help="Also open this project in the profile's browser and report which composer Flow "
-    "serves (classic, agent_mode, agent_panel, agent_only, unknown). Clicks nothing on the "
-    "project page; the usual browser startup may pick the profile's own account on Google's "
-    "account chooser.",
+    "serves (classic, direct_command, agent_mode, agent_panel, agent_only, unknown). "
+    "Clicks nothing on the project page. Browser startup may pick the profile's own account "
+    "on Google's account chooser.",
 )
 @click.option(
     "--profile",

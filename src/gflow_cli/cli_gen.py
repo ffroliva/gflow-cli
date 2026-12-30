@@ -77,10 +77,6 @@ bridge_params(
             "Flow CHARACTER entity id to reference for consistency (repeatable). The "
             "entity must live in the --project you target. Single-prompt only."
         ),
-        "ui_mode": (
-            "Which Flow UI arm to require: 'classic', 'agentic' (needed for -i) or "
-            "'auto' (default). Overrides GFLOW_CLI_UI_MODE. Single-prompt only."
-        ),
     },
 )
 

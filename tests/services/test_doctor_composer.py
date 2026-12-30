@@ -40,6 +40,7 @@ def named_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     ("verdict", "severity"),
     [
         ("classic", "pass"),
+        ("direct_command", "info"),
         ("agent_mode", "info"),
         ("agent_panel", "info"),
         ("agent_only", "info"),

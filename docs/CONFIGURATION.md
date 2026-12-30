@@ -651,17 +651,36 @@ per-command `--proxy` flags (the setting covers one-off runs:
 
 ### `GFLOW_CLI_UI_MODE`
 
-**What:** Which Flow UI arm to use for generation. Flow serves a **classic** composer (hard crop/aspect controls) or an **agentic** chat cohort, server-assigned and flapping per page load ([#299](https://github.com/ffroliva/gflow-cli/issues/299)).
-**Values:**
-- `auto` (default) — no arm was asked for, so gflow **requires `classic`** ([#595](https://github.com/ffroliva/gflow-cli/issues/595)): classic is the arm that can satisfy a generation request, and it is recovered first, so this only aborts when the arm is genuinely pinned. Before v0.62.0 `auto` bound whatever rendered, which put an account in Flow's agentic cohort on a driver that cannot produce an image — failing mid-run as `image_mode_tab` selector drift or a `WireFormatError` about video bytes. Agentic is still reachable, but only by name (`--ui-mode agentic`) or by need (`-i`).
-- `classic` — require the classic composer (hard aspect controls). gflow switches to it, re-probes to verify, and if the arm is still agentic **aborts before submitting** with `UiModeUnavailableError` (**exit 28**) — no credits spent.
-- `agentic` — require the agentic chat surface (needed for `-i` agent instructions). gflow switches to it, verifies, and aborts (exit 28) if it can't be reached.
-**Default:** `auto`
-**How it works:** before each generation, gflow determines the required arm, clicks the classic↔agentic toggle as a **prerequisite**, **verifies** with a DOM re-probe, then binds — or fails fast. The required arm is also **inferred**: `-i` instructions are agentic-only, so they force `agentic` automatically (and `--ui-mode classic` + `-i` is a hard conflict, not a silent drop).
-**Why `classic`:** the agentic cohort treats aspect ratio as a soft prompt hint (portrait 9:16 can come back landscape). `classic` enforces it or fails fast instead of silently degrading.
-**Retry note:** the cohort flaps per load, so an exit-28 abort is **retryable** — a re-run often lands the wanted arm. A server experiment can pin the arm, in which case it's unreachable from the client (the abort still saves the credits).
-**Video commands:** `gflow video t2v`/`i2v` joined the policy in [#299](https://github.com/ffroliva/gflow-cli/issues/299) PR-A. The video pipeline only has a classic driver, so `auto` ≡ `classic` there: both verify the classic editor pre-submit and abort with exit 28 if it is unreachable. An env-sourced `agentic` **degrades to classic with a logged warning**; only an explicit agentic *request* errors — the `--ui-mode agentic` flag immediately at the CLI edge (exit 2), or the MCP `ui_mode="agentic"` param with a 400 envelope — because no agentic video driver exists yet. `video r2v` and `video chain` have no flag and follow the env-only path. This policy is the labs and classic-migrated one: an account whose `flow.google.com` project is served an **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) is routed to its driver before it, so supported `image t2i` / `video t2v` requests run there whatever this is set to.
-**Supersedes:** `GFLOW_CLI_PREFER_CLASSIC` and `GFLOW_CLI_FORCE_AGENT_UI` (below).
+Choose a UI mode for generation. A command's `--ui-mode` or the MCP tool's `ui_mode`
+takes precedence. The default is `auto`. This setting supersedes
+`GFLOW_CLI_PREFER_CLASSIC` and `GFLOW_CLI_FORCE_AGENT_UI`.
+
+**Direct HTTP.** Both `auto` and `classic` allow measured requests to go direct.
+The browser may still mint a token, but there is no editor to switch on that path.
+An effective `agentic` mode rules out direct image and video generation.
+
+**On labs.google**, the image UI requests the classic editor with its aspect controls
+under `auto` or `classic` ([#595](https://github.com/ffroliva/gflow-cli/issues/595)).
+Image instructions (`-i`) require the chat editor, so `auto` selects `agentic` for them.
+The CLI rejects `--ui-mode classic` combined with `-i`. The UI driver verifies the required
+editor and stops before submission with exit 28 if it cannot reach it.
+
+**Video.** `video t2v` and `video i2v` reject an explicit `--ui-mode agentic` with
+exit 2. The MCP video tool rejects `ui_mode="agentic"` with a 400 response, including
+for `r2v`. The labs video UI logs a warning and uses the classic editor when `agentic`
+comes from the environment. The CLI's `video r2v` and `video chain` have no mode flag.
+
+**On flow.google.com**, run `gflow doctor --composer PROJECT_ID` to see the composer
+for one page load. It clicks nothing on the project page. When the settings button is
+hidden, a generation that needs the classic editor can close the side panel and switch
+Agent off. Flow remembers that change. gflow does not restore the switch after the run
+([#2182](https://github.com/ffroliva/gflow-cli/issues/2182)).
+
+The `direct_command` composer uses the slash menu and requires its own
+[`GFLOW_CLI_AGENT_CENTRIC_COMPOSER` opt-in](#gflow_cli_agent_centric_composer).
+Without it, that UI path stops with exit 11. The separate `agent_only` composer
+supports text-to-image and text-to-video only
+([#799](https://github.com/ffroliva/gflow-cli/issues/799)).
 
 ### `GFLOW_CLI_FLOW_HOST`
 
