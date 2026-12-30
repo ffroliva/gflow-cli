@@ -1628,10 +1628,12 @@ def _make_provider_dir(profile_name: str) -> Path:
 def _preflight_exit(
     rich_message: str, detail: str, kind: json_output.PreflightKind, cls: str, **payload: Any
 ) -> NoReturn:
-    """Exit 2 before any Flow request: Rich text, or one JSON error under ``--json``."""
+    """Exit 2 before a Flow request. Keep ID output free of diagnostics."""
     ctx = click.get_current_context(silent=True)
     if ctx is not None and ctx.meta.get(_JSON_OUTPUT_META):
         json_output.emit(json_output.preflight_payload(detail, kind=kind, cls=cls, **payload))
+    elif ctx is not None and ctx.params.get("output_format") == OutputFormat.ID.value:
+        click.echo(detail, err=True)
     else:
         _console.print(rich_message)
     sys.exit(2)

@@ -1264,6 +1264,32 @@ def test_collection_profile_resolution_errors_are_preflight_json(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("options", "error"),
+    [
+        (
+            ["-o", "id"],
+            profile_store.NoProfilesError("Run `gflow auth login` to create a profile."),
+        ),
+        (["--output", "ID"], profile_store.NoDefaultProfileError(["alpha[chain]", "beta"])),
+    ],
+)
+def test_collection_id_mode_keeps_profile_errors_off_stdout(
+    options: list[str], error: Exception
+) -> None:
+    from unittest.mock import patch
+
+    with patch.object(profile_store, "resolve_profile", side_effect=error):
+        result = CliRunner().invoke(
+            cli_main, ["collection", "list", "--project", PROJECT_ID, *options]
+        )
+
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert result.stderr == f"{error}\n"
+
+
+@pytest.mark.unit
 def test_collection_profile_resolution_error_human_output_is_actionable() -> None:
     from unittest.mock import patch
 
