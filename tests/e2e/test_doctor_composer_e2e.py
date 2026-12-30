@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -23,10 +24,12 @@ from tests.e2e._redacted_env import RedactedEnv
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 
-_KNOWN = {"classic", "agent_mode", "agent_panel", "agent_only"}
+_KNOWN = {"classic", "direct_command", "agent_mode", "agent_panel", "agent_only"}
 
 
-async def test_doctor_and_mcp_agree_on_the_served_composer(e2e_profile_dir: Path) -> None:
+async def test_doctor_and_mcp_agree_on_the_served_composer(
+    e2e_profile_dir: Path, record_property: Callable[[str, object], None]
+) -> None:
     from gflow_cli.mcp import doctor_tools
 
     profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
@@ -51,5 +54,10 @@ async def test_doctor_and_mcp_agree_on_the_served_composer(e2e_profile_dir: Path
         project=project, profile=profile
     )
 
+    assert check["summary"].startswith("composer="), check
     assert cli_verdict in _KNOWN, check
+    assert check["severity"] == ("pass" if cli_verdict == "classic" else "info")
+    if cli_verdict == "direct_command":
+        assert "GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1" in check["remediation"]
     assert result == {"status": "ok", "project": project, "composer": cli_verdict}
+    record_property("composer", cli_verdict)

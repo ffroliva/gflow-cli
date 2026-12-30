@@ -655,11 +655,10 @@ _ui_mode_option = click.option(
     type=click.Choice([m.value for m in UiMode], case_sensitive=False),
     default=None,
     help=(
-        "Which Flow UI arm to require: 'classic' (hard aspect controls), "
-        "'agentic' (chat surface; needed for -i), or 'auto' (default) — which "
-        "resolves to classic, the only arm that can satisfy an image request. "
-        "gflow switches to it and aborts (exit 28, retryable) if it can't be "
-        "reached. Overrides GFLOW_CLI_UI_MODE. Single-prompt only."
+        "Image UI mode. On labs.google, 'auto' (default) requests 'classic' unless -i "
+        "requires 'agentic'. An unavailable mode exits 28. 'agentic' rules out direct HTTP. "
+        "UI recovery on flow.google.com can leave the Agent switch off. "
+        "Overrides GFLOW_CLI_UI_MODE. Single-prompt only."
     ),
 )
 

@@ -1091,16 +1091,15 @@ Options:
                             `creative-director:style=cinema`. Repeatable; applied
                             per prompt on multi-prompt/batch. See "Prompt tools".
   --ui-mode [auto|classic|agentic]
-                            Require a Flow UI arm: classic (hard aspect
-                            controls) / agentic (chat surface; forced by -i) /
-                            auto (default) — auto resolves to classic, the only
-                            arm that can satisfy an image request (#595).
-                            Aborts exit 28 if unreachable.
+                            On labs.google, auto requests classic unless -i
+                            needs agentic. An unavailable mode exits 28.
+                            Agentic rules out direct HTTP. UI recovery on
+                            flow.google.com can leave the Agent switch off.
+                            Single-prompt only. Batch uses GFLOW_CLI_UI_MODE.
   --thinking-level [low|medium|high]
                             Image thinking level in Flow's settings pane (low,
                             medium, or high; when omitted, Flow's existing
                             setting is left untouched). Single-prompt only.
-                            Single-prompt only; batch uses GFLOW_CLI_UI_MODE.
   --resolution [1k|2k]      Native image resolution in Flow's settings pane,
                             Nano Banana 3 only (--model nano3); case-
                             insensitive. When omitted, Flow's existing setting
@@ -1626,11 +1625,10 @@ Options:
   --project ID          Generate in this EXISTING Flow project instead of a
                         scratch project (see "Sharing one project across calls").
   --ui-mode [auto|classic|agentic]
-                        Which Flow UI arm to require (#299). Video only has a
-                        classic driver: classic/auto verify the classic editor
-                        pre-submit and abort with exit 28 ($0 spent) if it is
-                        unreachable; agentic is rejected (exit 2) — not yet
-                        supported for video. Also on `video i2v`.
+                        Auto and classic allow direct HTTP. The labs.google
+                        UI requires the classic editor (exit 28 if unavailable).
+                        UI recovery on flow.google.com can leave Agent off.
+                        The CLI rejects agentic (exit 2). Also on video i2v.
   --browser-visibility [auto|headless|headed]
                             Browser window policy for this command; overrides
                             GFLOW_CLI_BROWSER_VISIBILITY. auto (default) runs a
@@ -3407,11 +3405,14 @@ error (exit 2).
 | Verdict | Meaning | Severity |
 |---|---|---|
 | `classic` | The classic composer, ready to drive | `pass` |
-| `direct_command` | Flow's agent-centric composer ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)): direct generation runs through its `/` command menu, and stops with exit 11 before any click unless `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` accepts its unmeasured credit cost | `info` |
+| `direct_command` | The UI uses Flow's `/` menu ([#2109](https://github.com/ffroliva/gflow-cli/issues/2109)). Generation through this menu stops with exit 11 unless `GFLOW_CLI_AGENT_CENTRIC_COMPOSER=1` accepts its unmeasured credit cost | `info` |
 | `agent_mode` | Flow's Agent switch is on; a run that needs the classic composer switches it off first | `info` |
 | `agent_panel` | The agent panel is open; a run that needs the classic composer closes it and switches agent mode off first | `info` |
 | `agent_only` | The agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)): text-to-image and text-to-video only | `info` |
 | `unknown` | None of the above rendered (a slow load, a landing page, or changed selectors) | `warn` (exit `33`) |
+
+If a generation switches Agent off to reach the classic editor, the switch stays off.
+See [UI mode and the Agent switch](CONFIGURATION.md#gflow_cli_ui_mode).
 
 The MCP twin is the read-only tool `gflow_doctor_composer(project, profile)`
 ([MCP](MCP.md)), which returns the same verdict.
@@ -4288,7 +4289,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `27` | `MediaUploadRejectedError` | An upload of a local file failed: Flow refused the file (`uploadImage` 4xx, issue #287), or on flow.google.com the reply was lost, carried no id gflow can bind, or nothing left the page (#1914) | Follow `next_action`: `fix_input` — re-encode the image (`ffmpeg -q:v 2 -map_metadata -1`) or reference the asset by its media UUID; `reconcile` — look in the project for the `upload="<name>"` the message gives (a copy there is not in the local catalog, so re-running is the simple path); `fix_input` with a dialog named as already open — close it by hand; `retry` — re-run; `retry_after` — wait out Flow's upload quota or rate limit; `none` — a dialog other than Flow's consent element held the upload: read it in Flow and act on it |
 | `46` | `UploadConsentRequiredError` | The upload met Flow's one-time upload-rights confirmation (#1496) | Ask the account owner: for video, `gflow auth accept-upload-terms --profile NAME` in a terminal; for an image, accept it once in Flow |
 | `47` | `ModelQuotaReachedError` | Flow refused a generation because its model quota pool is used up (#1999) | Follow the error's `charged` and `next_action`: after a later chain link or an accepted submit, check the completed work first. Otherwise wait for the relevant reset. Nano Banana 2.1 and 2 Lite share one pool; Nano Banana 3 has separate 1K and 2K pools. This can also affect video submits, `image layers`, `image svg`, and character creation |
-| `28` | `UiModeUnavailableError` | The Flow UI arm this command required (`--ui-mode`/`GFLOW_CLI_UI_MODE`; `-i` forces agentic for images; **labs video always requires classic** — no agentic labs video driver exists; an agent-only `flow.google.com` composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) is routed before this policy and never exits 28) couldn't be reached after a switch attempt; aborted before submitting — no credits spent (issue #299) | Retry (the cohort flaps per load); try another `--profile`; for images you can also relax `GFLOW_CLI_UI_MODE` — for video there is nothing to relax |
+| `28` | `UiModeUnavailableError` | The required UI was unavailable before submission. The labs video UI needs the classic editor. Image instructions need the agentic editor on labs.google. | Check the [mode setting](CONFIGURATION.md#gflow_cli_ui_mode) and the reported reason before retrying. |
 | `29` | `MentionIndexUnavailableError` | An `@mention` was present but the catalog source needed to resolve it (character entities or media assets) failed to load — distinct from an empty index, which is not an error. Also raised on a page served labs for an image character known only by name (#723), since that picker attaches by entity id | Check network connectivity (character source) or `GFLOW_CLI_DB_PATH` / filesystem permissions (media source), then retry. For the by-name character on labs, pass `--reference-entity <id>` |
 | `30` | `QueueSchemaError`    | A `gflow serve`/MCP worker-queue task payload has an unrecognized `schema_version` or fails validation against the typed request DTOs | Usually means gflow-cli was downgraded after a newer version enqueued the task, or the payload was hand-edited; re-enqueue with a compatible version |
 | `31` | `FlowAppError`        | Flow did not serve the page gflow asked for. Two shapes: its error-boundary page rendered instead of the editor (a transient client-side crash), or it redirected to `flow.google.com/about` instead of the project ([#756](https://github.com/ffroliva/gflow-cli/issues/756)) | Crash: retry shortly; if it persists, Flow itself is degraded. `/about`: run `gflow auth login --profile <name>` and finish Google's "Confirm it's you" if it asks; then open the project in a browser on that host and confirm this account can reach it. A retry is **measured** not to help — 5/5 consecutive attempts during a live occurrence landed on `/about` again ([2026-09-11](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-11-about-redirect-is-stable-for-an-account.md); the [2026-09-10 run](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-10-about-redirect-stability.md) got 0/5 only because the redirect had stopped reproducing) — so gflow does not flag it retryable. One cause is measured since: Google wanted the account to "Confirm it's you" while its cookies were healthy ([2026-09-23](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-23-about-cta-leads-to-google-reauth.md)); `gflow auth login` waits on that check ([#902](https://github.com/ffroliva/gflow-cli/issues/902)) |
@@ -4497,9 +4498,10 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
   - the project's enabled instruction cards, for agentic image generation;
   - a clip that was changed in place under the same media id, and the last clip of the scene for
     `video extend`.
-- **`--ui-mode` counts only for images, and only when it is `agentic`:** that UI can send Flow a
-  reworded prompt that names no model. `-i` and `GFLOW_CLI_UI_MODE=agentic` select the same UI
-  (the text given to `-i` counts too), so compute the key with the settings the generation runs with.
+- **Image request keys** distinguish requests for the agentic UI because that driver can
+  reword a prompt and omit the model. For Flow images, `-i` and `GFLOW_CLI_UI_MODE=agentic`
+  both set the key's agentic flag. The instruction text also counts. Compute the key with
+  the same settings you use for generation.
 - **Files count by content**, so a renamed copy keeps the key and a retouched file changes it. A
   prompt always counts as text; one that is only the name of an existing image is refused, as the
   generation command refuses it.

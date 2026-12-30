@@ -43,7 +43,7 @@ import re
 import textwrap
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import click
 
@@ -296,10 +296,16 @@ def test_a_free_twin_of_a_spending_leaf_is_a_spending_leaf_and_a_free_tool() -> 
 
 
 def test_the_composer_probe_has_its_twin(mcp_server: Any) -> None:
+    from gflow_cli.api.transports._mc_agent_mode import ComposerVerdict
+
     # `doctor` stays exempt as a whole; its opt-in browser probe is not (#1386).
     assert {"composer_project", "profile"} <= _leaf_params("doctor")
     tool = mcp_server._tool_manager._tools["gflow_doctor_composer"]
     assert {"project", "profile"} <= _tool_params(tool.fn)
+    option = next(p for p in _command("doctor").params if p.name == "composer_project")
+    assert isinstance(option, click.Option)
+    for help_text in (option.help, tool.description):
+        assert set(get_args(ComposerVerdict)) <= set(re.findall(r"\w+", help_text or ""))
 
 
 def test_no_leaf_is_both_mapped_and_exempt() -> None:
