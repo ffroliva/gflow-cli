@@ -2,70 +2,64 @@
 name: sonar
 version: "1.0"
 description: >
-  Check the SonarCloud quality gate for a PR (or the current branch) and drive it to zero. Reports GREEN, or the exact PR-scoped new issues/hotspots/coverage gaps to fix.
+  Verify the SonarCloud scan for a PR or branch. Report the gate result and any PR findings that need a fix.
 ---
 
 # `/gflow:sonar [PR#]` — SonarCloud quality gate
 
-The reusable Sonar primitive. `/gflow:check` is **local** and cannot see Sonar (it
-is server-side, post-push); `/gflow:pr-council-review` is an LLM diff review, not the
-gate verdict. This command answers one question: **is the SonarCloud gate green
-(zero new issues) for this PR, and if not, exactly what must be fixed?**
+For a PR, check both the scan and the unresolved findings. A custom quality gate can pass
+with open issues. For example, #2343 passed with an open S3776 issue. #2348 fixed it.
 
-`$ARGUMENTS` is the PR number. If empty, resolve it from the current branch
-(`gh pr view --json number -q .number`). **`main` or `develop`** means the branch gate:
-swap `&pullRequest=<N>` for `&branch=<name>` in every call below, and look for the CI run
-with `gh run list --branch <name> --workflow ci.yml --commit <sha> --limit 1` (the commit
-you are checking, not just the latest run). A branch can go red with
-no code change: if the last analysis has a `QUALITY_PROFILE` event
-(`GET /api/project_analyses/search?project=ffroliva_gflow-cli&branch=<name>`), SonarSource
-changed the rules, and the new issues sit on unchanged code. Mark an issue false positive
-only when the code is provably valid (2026-11-11: 55 x S6663 on `sqlite3.Row["col"]`), via
-`POST /api/issues/bulk_change` with `do_transition=falsepositive` and the reason in `comment`.
-The transition does not repaint the red check, so re-run the Sonar job afterwards
-(`gh run rerun <run-id> --job <job-id>`) and read step 1 again.
+Use the PR number in `$ARGUMENTS` or look it up with `gh pr view --json number -q .number`.
+For `main` or `develop`, find the exact run with
+`gh run list --branch <name> --workflow ci.yml --commit <sha> --limit 1`. Match the branch
+name and `commit.sha` in `GET /api/project_branches/list?project=ffroliva_gflow-cli` before
+reporting branch metrics. Use `&branch=<name>` on the four diagnostic endpoints in step 2.
+
+SonarCloud classifies `develop` as `SHORT` and `main` as `LONG`. Only a long-lived branch
+supports `GET /api/project_analyses/search?project=ffroliva_gflow-cli&branch=<name>`.
+A `QUALITY_PROFILE` event there can explain new issues in unchanged code. Mark an issue
+as a false positive only with evidence that the code is valid, as for the 55 S6663 findings
+on `sqlite3.Row["col"]` on 2026-11-11. Use `POST /api/issues/bulk_change` with
+`do_transition=falsepositive` and the reason in `comment`. After the transition, rerun the job
+with `gh run rerun <run-id> --job <job-id>` and repeat step 1.
 
 Project: key `ffroliva_gflow-cli`, org `ffroliva-github` (see `sonar-project.properties`).
 Quality gate: custom `Pristine (AAA, 90% coverage)` (gate ID `168256`) — **90% hard floor**
 on both `new_coverage` and overall `coverage` (**target 95%**), AAA ratings (new and
 overall), duplicated lines ≤ 3%, and 100% new security hotspots reviewed.
-The CI scan sets `sonar.qualitygate.wait=true`, so a `SonarCloud scan` step that actually
-concluded `success` confirms the gate passed — **not** a green `SonarCloud analysis` job
-alone (when SonarCloud is unreachable, CI skips `SonarCloud scan` and the job still passes
-with a warning), and **not** zero new PR issues (`new_maintainability_rating` stays `A`
-with open findings, e.g. PR #2343 `7f44e56bf` `S3776`; fixed in #2348). Check GitHub FIRST,
-then step 2 on PRs.
+With `sonar.qualitygate.wait=true`, a `SonarCloud scan` step that concluded `success`
+confirms the gate passed. When the service is unavailable, CI skips `SonarCloud scan`
+and the job still passes with a warning.
 
 ## Steps
 
-**1. Check the GitHub check first (never trust the gate API while it's pending).**
+**1. Verify the GitHub run and scan.**
 
 ```bash
 gh pr checks <N> --json name,state,bucket,link | \
   jq -r '.[] | select(.name=="SonarCloud analysis") | "\(.bucket) \(.state) \(.link)"'
 ```
 
-For a branch there is no PR check: read the job of the run found above instead,
-`gh run view <run-id> --json jobs -q '.jobs[] | select(.name=="SonarCloud analysis")'`.
+Use the run ID in the job link or the branch run found above.
 
-- `pass` → verify the run's `headSha` matches the reviewed SHA and `SonarCloud scan` concluded
-  `success`: `gh run view <run-id> --json headSha,jobs -q '{sha: .headSha, scan: (.jobs[] | select(.name=="SonarCloud analysis") | .steps[] | select(.name=="SonarCloud scan") | .conclusion)}'`
-  (PR run id is in `link`). `skipped`, cancelled, missing, or mismatched-SHA results **fail closed**
-  (not GREEN). For a PR, **continue to step 2 even on `pass`**. For `develop` or `main`, an
-  actual green CI run with `SonarCloud scan` `success` for the checked SHA is GREEN — the
-  zero unresolved issues/hotspots rule applies to PRs only, not as a new branch-wide blocker;
-  report any existing branch debt separately.
-- `pending` → the SonarCloud job (~50s) runs *after* the ~3.5min test matrix; wait
-  (`gh pr checks <N> --watch`; for a branch, `gh run watch <run-id>`) before reading the API, or the API returns the
-  previous commit's verdict.
-- `fail` → continue to step 2 to enumerate the exact failing conditions.
+```bash
+gh run view <run-id> --json headSha,jobs -q '{sha: .headSha, scan: (.jobs[] | select(.name=="SonarCloud analysis") | .steps[] | select(.name=="SonarCloud scan") | .conclusion)}'
+```
 
-**2. Verify the SonarCloud API verdict (PR-scoped — run on both `pass` and `fail`).**
+- On `pending`, wait with `gh run watch <run-id>`. The dashboard may still show an older commit.
+- On `pass`, check that `headSha` matches the reviewed SHA and `SonarCloud scan` concluded
+  `success`. Fail closed on a skipped, missing or cancelled scan or a mismatched SHA.
+- For a PR, **continue to step 2 even on `pass`**. On a branch, verify the CI run succeeded and
+  report any existing branch debt separately. The zero unresolved issues/hotspots rule applies to PRs only.
+- On `fail`, read the scanner log and use step 2 to identify failed conditions for the same revision.
 
-New-code issues live on the PR branch, NOT `main`. **Scope every call with
-`&pullRequest=<N>`** or the API reports 0 and you chase phantoms. Read-only GETs on this
-public project need no token; mutations in step 3 use `SONAR_TOKEN` from `.env.local`
-inside a sandbox so it never lands in chat (`ctx_execute` if `curl` is blocked).
+**2. Check the PR analysis.**
+
+For a PR, run on both `pass` and `fail`. Match its number in `project_pull_requests/list` first.
+The remaining four endpoints return results for the requested project or revision. Scope every call
+with `&pullRequest=<N>` for PRs. Public reads require no token. For mutations in step 3, use
+`SONAR_TOKEN` from `.env.local` inside a sandbox so it stays out of chat.
 
 ```bash
 # PR commit SHA (must match reviewed SHA):
@@ -85,7 +79,7 @@ GET /api/hotspots/search?projectKey=ffroliva_gflow-cli&pullRequest=<N>&status=TO
 `hotspots/search` `TO_REVIEW` `paging.total == 0` (even if the gate passed). Fail closed on
 unavailable, errored, or stale results. On `develop` or `main`, this zero-issues/hotspots rule
 does not add a branch-wide blocker to a green branch CI run with `SonarCloud scan` `success`
-for the checked SHA; swap `&pullRequest=<N>` for `&branch=<name>` to diagnose a failed branch
+for the checked SHA. Swap `&pullRequest=<N>` for `&branch=<name>` to diagnose a failed branch
 gate or report existing branch debt separately.
 
 **3. Fix by condition — no gaming.**
@@ -109,29 +103,23 @@ gate or report existing branch debt separately.
   (`gh run rerun <run-id> --job <sonar-job-id>` — the coverage artifact is reused).
   Never mark a real hotspot SAFE.
 
-**4. Push fixes, then re-verify** — on PRs, steps 1–2 (reviewed-SHA scan `success`, matching
-`commit.sha`, gate `OK`, 0 unresolved PR issues, 0 unreviewed PR hotspots); on branches,
-step 1 (actual green CI and `SonarCloud scan` `success` for the checked SHA).
+**4. Push fixes and repeat the checks on the new commit.** Verify the scan on both branches
+and PRs. Recheck all five conditions on a PR.
 
 ## Output
 
-- Verdict: **GREEN** — on PRs: reviewed-SHA scan `success`, matching `commit.sha`, gate `OK`,
-  0 unresolved PR issues, 0 unreviewed PR hotspots; on branches (`develop`/`main`): actual
-  green CI and `SonarCloud scan` `success` for the checked SHA (report any existing branch
-  debt separately, with no new branch-wide blocker) — or **RED** / fail-closed with exact
-  conditions and fix list (`file:line · rule · what to do`).
-- Measured `new_coverage` and overall `coverage` vs **90% hard floor** and **95% target** (note
-  90.0%–94.9% gaps; docs-only PRs omit `new_coverage` — report no numeric new coverage, not 0%).
-- After any fix: re-confirm via steps 1–2 on PRs (or step 1 on branches) — a green job alone
-  can hide a skipped scan and does not establish PR GREEN.
+Report the revision, run URL, scan result, gate status and any failing conditions.
+Give the path, line, rule and proposed fix for each issue. Compare measured coverage
+with the **90% floor** and **95% target**. When SonarCloud omits `new_coverage` on
+a documentation change, report no numeric new coverage.
 
 ## Pipeline Continuation (Next Step Handoff)
 
-Upon completing SonarCloud Quality Gate:
-1. **Gate 🟢 GREEN:**
-   - **PR:** Proactively announce: **"SonarCloud PR gate passed (0 unresolved issues, 0 unreviewed hotspots). Next step: merge PR."**
-   - **Branch (`develop`/`main`):** Proactively announce: **"SonarCloud branch gate passed (`SonarCloud scan` succeeded for the checked SHA). Next step: Phase 10 Release Pipeline (`/gflow:release`)."** Report any existing branch debt separately rather than claiming zero unresolved issues.
-2. **Gate 🔴 RED:** Fix identified code smells/coverage gaps, push, and re-run `/gflow:sonar <PR#>`.
+- **PR** Report GREEN only with gate `OK`, matching revisions, a successful scan,
+  0 unresolved issues, 0 unreviewed hotspots. Return to the remaining merge gates.
+- **Branch (`develop`/`main`)** Report GREEN when CI passed and `SonarCloud scan` succeeded for the checked SHA.
+  Report existing branch debt separately before continuing the requested workflow.
+- **RED** Address the failure and run `/gflow:sonar` again.
 
 ## See also
 

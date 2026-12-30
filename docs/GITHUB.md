@@ -144,8 +144,8 @@ duplicated lines ≤ 3 %, and all new security hotspots reviewed.
 scanner polls for the verdict and fails the step when the gate is ERROR.
 Without that flag the check only confirmed the scan was *submitted* — a failed
 gate showed a misleading green while the real verdict sat on the dashboard.
-A green `SonarCloud analysis` job alone does **not** prove the gate passed:
-when SonarCloud is unavailable (below), CI skips `SonarCloud scan` and the job
+A green `SonarCloud analysis` job alone does **not** prove the gate passed.
+When SonarCloud is unavailable (below), CI skips `SonarCloud scan` and the job
 still passes with a warning. Confirm that the `SonarCloud scan` step itself
 concluded `success` for the checked SHA (and on PRs, check PR-scoped
 unresolved issues and unreviewed hotspots, since a passing gate can still
