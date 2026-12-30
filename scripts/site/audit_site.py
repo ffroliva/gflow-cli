@@ -15,6 +15,7 @@ import asyncio
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urljoin, urlsplit
 from urllib.request import urlopen
 
@@ -37,7 +38,7 @@ _FACTS = """() => ({
   h1: document.querySelectorAll('h1').length,
 })"""
 # The documentation theme names its scheme on an element; other pages follow the browser.
-_SCHEMES = {"light": "default", "dark": "slate"}
+_SCHEMES: dict[Literal["light", "dark"], str] = {"light": "default", "dark": "slate"}
 # Some text is transparent until it is scrolled into view, and axe skips transparent text.
 _REVEAL = """async () => {
   for (let y = 0; y < document.body.scrollHeight; y += innerHeight / 2) {
@@ -85,14 +86,12 @@ def _pages(base: str) -> list[str]:
 
 
 def _audit(urls: list[str], axe: Path) -> Iterator[tuple[str, str]]:
-    from playwright.async_api import async_playwright
+    from playwright.async_api import Browser, async_playwright
 
     async def audit_scheme(
-        browser: object, browser_scheme: str, theme_scheme: str
+        browser: Browser, browser_scheme: Literal["light", "dark"], theme_scheme: str
     ) -> list[tuple[str, str]]:
-        context = await browser.new_context(  # type: ignore[attr-defined]
-            color_scheme=browser_scheme, reduced_motion="reduce"
-        )
+        context = await browser.new_context(color_scheme=browser_scheme, reduced_motion="reduce")
         found: list[tuple[str, str]] = []
         try:
             page = await context.new_page()
@@ -129,10 +128,12 @@ def _audit(urls: list[str], axe: Path) -> Iterator[tuple[str, str]]:
                 )
             finally:
                 await browser.close()
+        found: list[tuple[str, str]] = []
         for result in results:
             if isinstance(result, BaseException):
                 raise result
-        return [problem for result in results for problem in result]
+            found.extend(result)
+        return found
 
     yield from asyncio.run(audit())
 
