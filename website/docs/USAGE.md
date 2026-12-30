@@ -147,7 +147,7 @@ Note: `--profile NAME` is **per-subcommand**, not global — pass it after the s
 
 ### `gflow collection`
 
-Manage nested Google Flow project folders over the wire (0 credits, automatic headless fallback under a proxy):
+Manage nested Google Flow project folders over the wire (0 credits). `create` uses a headless browser unless `GFLOW_CLI_WIRE_WRITES=1`; the other commands use one only when the direct read is off (the macOS default) or unavailable, for example under a proxy:
 
 ```bash
 gflow collection list --project <PROJECT_ID> [--items] [--collection PATH_OR_ID] [--json]
@@ -1077,6 +1077,9 @@ Options:
                                                               [default: 9:16]
   -n, --count INTEGER       How many images to generate (1-4).  [default: 1]
   --out PATH                Output directory (see "Output paths" below).
+  --collection ID_OR_PATH   Move the images into this Flow collection and save
+                            them under its path. See "gflow collection".
+                            Single-prompt only.
   --project ID              Generate in this EXISTING Flow project instead of a
                             scratch project. Required to reference locked
                             entities/assets in that project. With several
@@ -1264,6 +1267,7 @@ Options:
   -n, --count INTEGER       How many images to generate (1-4).  [default: 1]
   --out PATH                Output directory (same semantics as t2i).
   --out-file PATH           Explicit destination file path (same semantics as t2i).
+  --collection ID_OR_PATH   Flow collection for the images (same as t2i).
   --project ID              Generate in this EXISTING Flow project (skip scratch).
   --reference-entity ID     Flow CHARACTER entity id to reference (repeatable;
                             must live in --project). Counts toward the ref cap.
@@ -2981,7 +2985,7 @@ Exit codes: `0` success (including `not_found_on_flow` with `--check`), `7` unre
 
 ## `gflow media trash` and `gflow media restore`
 
-Move generated media items (images, videos) to Flow's Trash or restore them back to the project ([#1363](https://github.com/ffroliva/gflow-cli/issues/1363)).
+Move generated media items (images, videos) and uploaded images to Flow's Trash or restore them back to the project ([#1363](https://github.com/ffroliva/gflow-cli/issues/1363)).
 
 Flow provides a restorable Trash: moving an item to Trash removes it from Flow project views and collections without permanently destroying it. Trashing and restoring are **credit-free** (0 credits) and execute directly over the wire using batchexecute RPC `pGCYOe`. When the direct read is off or unavailable, the same RPC is sent from a flow.google.com page in a headless browser under the default `auto` visibility; `GFLOW_CLI_BROWSER_VISIBILITY=headed` shows it ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The `--json` result reports `route` (`direct` or `ui`) and `visibility` (`null` on the direct route).
 

@@ -95,10 +95,12 @@ gflow download MEDIA_ID --out DIR                         # gflow data download 
 gflow generations purge --dry-run                          # preview gflow data prune
 
 # Image generation (Imagen / Nano Banana)
-gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
+gflow setup [--non-interactive]                           # guided sign-in and MCP client setup; --non-interactive = diagnostics only
+gflow collection list|create|move|rename|delete ... --project ID [--json]  # Flow folders, 0 credits; name one by UUID or full path; delete needs --yes; local files follow
+gflow image upload <path> [--project ID] [--collection ID_OR_PATH] [--json]  # → media id (both Flow hosts)
 gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano3}] \
                             [--aspect {9:16|16:9|1:1|4:3|3:4|8:1|4:1|21:9|3:2|5:4|1:8|1:4|2:3|4:5}] \
-                            [-n 1..4] [--out DIR] [--resolution {1k|2k}]   # resolution: nano3 only, UI route, #1985
+                            [-n 1..4] [--out DIR] [--collection ID_OR_PATH] [--resolution {1k|2k}]   # resolution: nano3 only, UI route, #1985
 gflow image i2i "<prompt>" --ref PATH_OR_UUID [--ref ...] [...same as t2i]
 # --provider gemini (t2i, i2i and generate only; default flow): Google's paid Gemini API, billed to
 # GFLOW_CLI_GEMINI_MEDIA_API_KEY, not Flow credits; ask before using it. One prompt, no Flow-only
@@ -162,7 +164,7 @@ gflow video chain <manifest.jsonl> [--out-dir DIR] [--dry-run] \
                   # --out-file out/clip.mp4 writes link i to out/clip_<i>.mp4 (#1293)
 
 # Audio narration (no Flow account/browser/credits; text is sent to the selected provider)
-gflow voice tts "A clear voice speaks." --out-file voice.mp3 [--voice ID]                                      # Edge: MP3
+gflow voice tts "A clear voice speaks." --out-file voice.mp3 [--voice ID] [--timings]                          # Edge: MP3; --timings adds voice.mp3.words.json (Edge, ElevenLabs)
 gflow voice tts "A clear voice speaks." --out-file voice.wav --provider gemini [--voice ID]                    # Gemini: WAV
 gflow voice tts "A clear voice speaks." --out-file voice.mp3 --provider elevenlabs --voice ID --max-credits N  # ElevenLabs: MP3
 # Edge is keyless (`gflow-cli[tts]`); Gemini needs GFLOW_CLI_GEMINI_TTS_API_KEY; ElevenLabs needs ELEVENLABS_API_KEY and --max-credits.

@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is optional and calls without it behave as before; the CLI has no equivalent yet. Measured offline
   with real processes; not measured against Flow.
 - **Guided installation and `gflow setup`.** Bash and PowerShell installers bootstrap
-  uv and the CLI. The wizard offers Chrome sign-in and assistant selection, then runs
+  uv and the CLI, and offer to upgrade an older one. The wizard offers Chrome sign-in
+  and assistant selection, then runs
   diagnostics. Use `gflow setup --non-interactive` for diagnostics without prompts.
 - **Flow project collections (folders) over the wire (`gflow collection` & MCP twins, 0 credits).**
   Added `gflow collection list|create|move|rename|delete` and matching credit-free MCP tools
@@ -126,7 +127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`gflow serve` warns when it listens beyond this machine**, because it does not encrypt the
   bearer token. `docs/MCP.md` explains an SSH tunnel and a TLS proxy.
-- **The MCP rate limit covers every spending tool.** `gflow_movie_run` and the `4k`/`8k` upscales
+- **The MCP rate limit covers every tool that spends Flow or ElevenLabs credits.**
+  `gflow_movie_run` and the `4k`/`8k` upscales
   skipped it, although the documentation said all spending tools were limited. They now answer
   `status: "rate_limited"` when the bucket is empty.
 - **`media trash` and `media restore` (and the MCP twins) work on uploaded images.** Flow takes an
@@ -134,7 +136,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gflow now reads the item id from the project's listing, also for an id the catalog does not know.
 - **`--duration` on right-to-left Flow pages (#2333).** The slider now moves up from its minimum in
   either reading direction. Duration and count checks recognise Arabic and Persian digits and
-  leading direction marks.
+  leading direction marks. Measured on the settings only: a finished video and a page that shows
+  Arabic-Indic digits are not measured, so #2333 stays open.
 - **`image i2i --ref` sends an image of the project directly by its media id, also when its local file
   is kept.** It went through Flow's composer, whose picker lists only images outside every
   collection, so an image inside one stopped with exit 32. This holds for `nano2` at the five common

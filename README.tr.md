@@ -123,6 +123,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | Komut | v0.124.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
+| `video seam` | none | Yerel video analizi |
 | `video captions` | none | Yerel ffmpeg işlemi |
 | `image pptx` | none | Yerel SVG'den PowerPoint'e dönüştürme |
 | `video transcribe` | none | Yapılandırılmış döküm uç noktasını çağırır |
@@ -141,6 +142,8 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | `reconcile` | none | Sonucu bilinmeyen bir kuyruk işini kesinleştirmek için işin Flow projesini doğrudan okur ([#1199](https://github.com/ffroliva/gflow-cli/issues/1199)) |
 | `auth renew` | none veya headless | Kayıtlı oturumları oturum açmadan, başsız yeniler |
 | `credits user` | none veya headless | Kayıtlı oturum kabul edildiğinde doğrudan okunur; aksi halde profilin tarayıcısında (`credits list` de öyle) |
+| `collection list` | none veya headless | Doğrudan okuma kullanılabiliyorsa tarayıcı açmaz; aksi halde başsız bir flow.google.com sayfası kullanır. `move`, `rename` ve `delete` de öyle; `create`, `GFLOW_CLI_WIRE_WRITES=1` ayarlanmadıkça başsız sayfayı kullanır |
+| `setup` | none; oturum açarken headed | Tanılama pencere açmaz; Chrome ile oturum açma seçilirse pencere açılır |
 | `video upscale` | none, aksi halde yukarıdaki gibi | 270p GIF, 720p orijinal ve Flow'un zaten tuttuğu bir dışa aktarma kayıtlı oturumla doğrudan okunur; belirteç gerektiren her şey başsız çalışır, başarısız her okuma da öyle ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 
 Flow'un olağandışı etkinlik diyerek reddettiği bir doğrudan gönderim, yeni bir başsız tarayıcıdan **bir kez** yeniden denenir; ikinci ret kesindir ve pencereli tarayıcı yalnızca `--browser-visibility headed` (veya `GFLOW_CLI_BROWSER_VISIBILITY=headed`) ayarlandığında açılır. Windows'ta ölçülmüştür; macOS ve Linux ölçülmemiştir. Yönlendirme kuralı ve arayüz yolunu zorunlu kılan koşullar: [BROWSER_MODES](docs/BROWSER_MODES.md).

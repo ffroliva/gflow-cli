@@ -47,7 +47,9 @@ def _run_installer(
         "@echo off\r\n"
         'echo gflow %*>>"%INSTALL_CALLS%"\r\n'
         'if "%1"=="--version" echo gflow 1.0.0\r\n'
-        f'if "%1 %2"=="setup --help" exit /b {help_exit}\r\n'
+        # Like the real CLI, explain a refusal on stderr: Windows PowerShell 5.1 can throw on it.
+        + ('if "%1 %2"=="setup --help" echo Error: refused 1>&2\r\n' if help_exit else "")
+        + f'if "%1 %2"=="setup --help" exit /b {help_exit}\r\n'
         f'if "%1"=="setup" exit /b {setup_exit}\r\n'
         "exit /b 0\r\n",
         encoding="utf-8",
