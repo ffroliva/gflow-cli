@@ -24,6 +24,7 @@ from gflow_cli._cli_helpers import (
     OutputFormat,
     _handle_gflow_error,  # pyright: ignore[reportPrivateUsage]
     _handle_unhandled_error,  # pyright: ignore[reportPrivateUsage]
+    _resolve_profile,
     command_tree,
     help_json_path,
     output_format_option,
@@ -880,7 +881,7 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
         if not names:
             _refuse("No profiles with a saved session.", 1)
     else:
-        names = [profile or _resolve_or_exit()]
+        names = [_resolve_profile(profile)]
 
     authenticated = FlowSessionOutcome.AUTHENTICATED.value
     results: list[dict[str, str | None]] = []
