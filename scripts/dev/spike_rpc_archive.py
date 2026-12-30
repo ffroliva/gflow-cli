@@ -69,7 +69,10 @@ def build_report(root: Path) -> Report:
     labels: set[str] = set()
     times: set[datetime] = set()
     try:
-        for path in sorted(root.glob("*.json")):
+        # glob suppresses directory read failures and can make a denied archive look empty.
+        for path in root.iterdir():
+            if not path.match("*.json"):
+                continue
             record = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields)
             if not isinstance(record, dict):
                 raise ValueError("invalid archive")

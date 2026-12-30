@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -161,6 +162,20 @@ def test_ambiguous_or_inconsistent_archives_are_rejected(
 
     assert result.returncode != 0
     assert "invalid archive" in result.stderr
+
+
+def test_directory_listing_error_does_not_report_an_empty_archive(tmp_path: Path) -> None:
+    from scripts.dev.spike_rpc_archive import build_report
+
+    _write(tmp_path, _record("one", "2026-12-01T00:00:00Z", ["aaaa1"], None))
+    assert build_report(tmp_path).build_count == 1
+    # Path.iterdir uses listdir or scandir depending on the Python version.
+    with (
+        patch("os.scandir", side_effect=PermissionError),
+        patch("os.listdir", side_effect=PermissionError),
+        pytest.raises(ValueError, match="invalid archive"),
+    ):
+        build_report(tmp_path)
 
 
 def test_malformed_json_is_rejected_without_echoing_path_or_contents(tmp_path: Path) -> None:
