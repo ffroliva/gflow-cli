@@ -72,7 +72,7 @@ class _Slider:
         self.keys.append(key)
         if key == "Home":
             self.value = int(self.attrs["min"])
-        elif key == "ArrowRight":
+        elif key == "ArrowUp":
             self.value = min(int(self.attrs["max"]), self.value + 1)
 
 
@@ -131,7 +131,7 @@ async def test_extend_slider_moves_from_home_in_seconds_and_reports_it_moved() -
     slider = _Slider(value=4, minimum="3", maximum="10")
     assert await _set_extend(slider, 7) is True
     assert slider.value == 7
-    assert slider.keys == ["Home", *["ArrowRight"] * 4]
+    assert slider.keys == ["Home", *["ArrowUp"] * 4]
 
 
 @pytest.mark.asyncio
@@ -219,6 +219,8 @@ async def test_extend_slider_wait_lets_a_non_playwright_error_through() -> None:
     [
         lambda _s: "Duration\n4 s",  # the label did not follow the value
         lambda s: f"Duration\n{s.value}5 s",  # a longer number that contains it is no match
+        lambda _s: "٠٦ ثانية",
+        lambda _s: "٩" * 5000,
     ],
 )
 async def test_extend_slider_label_must_show_the_duration(text: Any) -> None:
@@ -286,14 +288,14 @@ async def test_omni_slider_is_an_index_three_seconds_below_the_length() -> None:
     slider = _omni()
     await _select_omni(slider, 8)
     assert slider.value == 5
-    assert slider.keys == ["Home", *["ArrowRight"] * 5]
+    assert slider.keys == ["Home", *["ArrowUp"] * 5]
 
 
 @pytest.mark.asyncio
 async def test_omni_slider_is_pressed_even_when_it_already_shows_the_length() -> None:
     slider = _omni(value=5)
     await _select_omni(slider, 8)
-    assert slider.keys == ["Home", *["ArrowRight"] * 5]
+    assert slider.keys == ["Home", *["ArrowUp"] * 5]
 
 
 @pytest.mark.asyncio
@@ -532,7 +534,7 @@ async def test_press_slider_settles_after_every_key(monkeypatch: pytest.MonkeyPa
 
     async def settle(delay: float) -> None:
         assert delay == 0.2
-        assert slider.keys == ["Home", *["ArrowRight"] * 3]
+        assert slider.keys == ["Home", *["ArrowUp"] * 3]
 
     sleep = AsyncMock(side_effect=settle)
     monkeypatch.setattr(asyncio, "sleep", sleep)
@@ -674,3 +676,185 @@ async def test_extend_slider_recheck_maps_only_playwright_errors_to_a_mismatch()
     slider.input_value.side_effect = RuntimeError("unexpected")
     with pytest.raises(RuntimeError, match="unexpected"):
         await mx._slider_shows(pane, 6)
+
+
+# --- right-to-left pages with translated digits (#2333), in real Chromium ----------------
+
+
+_RTL_SLIDER_HTML = """
+<div dir="{direction}">
+  <flow-duration-slider>
+    <input type="range" min="{low}" max="{high}" step="1" value="{low}">
+    <span class="duration-slider-value"></span>
+  </flow-duration-slider>
+</div>
+<script>
+  const input = document.querySelector("input");
+  const show = () => {{
+    const seconds = Number(input.value) + {offset};
+    const digits = [...String(seconds)].map((digit) => "{digits}"[digit]).join("");
+    document.querySelector("span").textContent = "{mark}" + digits + " {unit}";
+  }};
+  input.addEventListener("input", show);
+  show();
+</script>
+"""
+
+_SCRIPTS = pytest.mark.parametrize(
+    ("direction", "mark", "digits", "unit"),
+    [
+        ("ltr", "", "0123456789", "s"),
+        # What flow.google.com/project/<id>?hl=ar shows (2026-12-29): U+202B before the number.
+        ("rtl", "\\u202b", "0123456789", "ثانية"),
+        ("rtl", "", "٠١٢٣٤٥٦٧٨٩", "ثانية"),
+        ("rtl", "", "۰۱۲۳۴۵۶۷۸۹", "ثانیه"),
+    ],
+    ids=["english", "arabic-live", "arabic-digits", "persian-digits"],
+)
+
+
+@_SCRIPTS
+@pytest.mark.parametrize("seconds", [3, 6, 10])
+@pytest.mark.asyncio
+async def test_omni_slider_binds_in_every_direction_and_script(
+    page: Any, direction: str, mark: str, digits: str, unit: str, seconds: int
+) -> None:
+    await page.set_content(
+        _RTL_SLIDER_HTML.format(
+            direction=direction, mark=mark, digits=digits, unit=unit, low=0, high=12, offset=3
+        )
+    )
+    await MigratedComposer()._select_omni12_duration(  # noqa: SLF001
+        page, page.locator("body"), seconds
+    )
+    assert await page.locator("input").input_value() == str(seconds - 3)
+
+
+@_SCRIPTS
+@pytest.mark.asyncio
+async def test_extend_slider_binds_in_every_direction_and_script(
+    page: Any, direction: str, mark: str, digits: str, unit: str
+) -> None:
+    await page.set_content(
+        _RTL_SLIDER_HTML.format(
+            direction=direction, mark=mark, digits=digits, unit=unit, low=3, high=10, offset=0
+        )
+    )
+    assert await mx._set_extend_duration_slider(page.locator("body"), 6) is True  # noqa: SLF001
+    assert await page.locator("input").input_value() == "6"
+
+
+@pytest.mark.parametrize("label", ["x2", "\u202bx\u06f2", "\u202bx\u0662", "\u200f2"])
+def test_count_label_is_matched_with_marks_and_translated_digits(label: str) -> None:
+    # The Persian page shows ``\u202bx\u06f2`` (measured live, 2026-12-29).
+    assert _mc_common._count("x2").search(label)  # noqa: SLF001
+    assert not _mc_common._count("x1").search(label)  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "\u202b\u06f3\u06f6\u06f0 \u067e\u06cc\u06a9\u0633\u0644",
+        "\u202b\u06f3 \u062b\u0627\u0646\u06cc\u0647",
+        "\u06f3\u06f6",
+    ],
+    ids=["resolution", "duration", "two-digits"],
+)
+def test_count_refuses_its_persian_siblings(label: str) -> None:
+    assert not _mc_common._count("x3").search(label)  # noqa: SLF001
+
+
+@pytest.mark.parametrize("label", ["4 K", "4 p", "٤ s"])
+def test_count_rejects_spaced_resolution_and_duration_markers(label: str) -> None:
+    assert not _mc_common._count("x4").search(label)  # noqa: SLF001
+
+
+@pytest.mark.parametrize("label", ["٤×", "٤\u200f×", "٤\u200eK", "٤\u202bp", "٤७ ثانية"])
+def test_duration_rejects_other_numeric_controls(label: str) -> None:
+    assert not _mc_common._duration("4s").search(label)  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("label", ["4秒", "4초"])
+async def test_duration_radio_matches_attached_units(page: Any, label: str) -> None:
+    await page.set_content(
+        f"""
+        <div role="radiogroup">
+          <button role="radio">4७秒</button>
+          <button role="radio" aria-checked="true">{label}</button>
+        </div>
+        """
+    )
+    pattern = _mc_common._duration("4s")  # noqa: SLF001
+    assert await page.locator('[role="radio"]').filter(has_text=pattern).all_text_contents() == [
+        label
+    ]
+    await MigratedComposer()._select(  # noqa: SLF001
+        page, page.locator("body"), axis="duration", text="4s"
+    )
+
+
+@pytest.mark.asyncio
+async def test_settings_refuse_a_mode_label_without_its_icon(page: Any) -> None:
+    await page.set_content('<button role="radio" aria-checked="true">Video</button>')
+    with pytest.raises(UiSelectorDriftError):
+        await MigratedComposer()._select(  # noqa: SLF001
+            page, page.locator("body"), axis="mode", text="Video"
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("axis", ["duration", "count"])
+async def test_numeric_radio_uses_the_group_not_the_unit(page: Any, axis: str) -> None:
+    # Deliberately identical number and word. Only the group distinguishes the controls.
+    await page.set_content(
+        """
+        <div role="radiogroup">
+          <button role="radio">٤×</button><button role="radio">٤۷</button>
+          <button role="radio">٤७</button><button role="radio">٤\u200fK</button>
+        </div>
+        <div role="radiogroup">
+          <button role="radio" id="duration">4 units</button><button role="radio">6 units</button>
+        </div>
+        <div role="radiogroup">
+          <button role="radio">\u202bx۱</button><button role="radio">2 units</button>
+          <button role="radio" id="count">4 units</button>
+        </div>
+        <script>document.onclick = e => e.target.setAttribute("aria-checked", "true")</script>
+        """
+    )
+    await MigratedComposer()._select(  # noqa: SLF001
+        page, page.locator("body"), axis=axis, text="x4" if axis == "count" else "4s"
+    )
+    assert await page.locator('[aria-checked="true"]').get_attribute("id") == axis
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["before", "checked", "after"])
+async def test_numeric_radio_refuses_duplicates_on_both_reads(page: Any, when: str) -> None:
+    await page.set_content(
+        """
+        <div role="radiogroup">
+          <button role="radio">x1</button><button role="radio" id="choice">x2</button>
+        </div>
+        <script>
+          window.clicks = 0;
+          const choice = document.querySelector("#choice");
+          const duplicate = () => choice.after(choice.cloneNode(true));
+          choice.onclick = () => {
+            ++window.clicks;
+            choice.setAttribute("aria-checked", "true");
+            duplicate();
+          };
+        </script>
+        """
+    )
+    if when == "checked":
+        await page.evaluate('choice.setAttribute("aria-checked", "true")')
+    if when != "after":
+        await page.evaluate("duplicate()")
+    with pytest.raises(UiSelectorDriftError):
+        await MigratedComposer()._select(  # noqa: SLF001
+            page, page.locator("body"), axis="count", text="x2"
+        )
+    assert await page.evaluate("window.clicks") == (1 if when == "after" else 0)

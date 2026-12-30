@@ -207,6 +207,51 @@ def _filter_archived_descendants(
     return [r for r in raw_records if not has_archived_ancestor(r.collection_id)]
 
 
+def _string_at(row: list[object], index: int, default: str = "") -> str:
+    value = row[index] if index < len(row) else None
+    return value if isinstance(value, str) else default
+
+
+def _parent_id(row: list[object]) -> str | None:
+    parent = _string_at(row, 1)
+    return parent if parent.strip() else None
+
+
+def _list_at(row: list[object], index: int) -> list[object]:
+    return (_as_list(row[index]) or []) if index < len(row) else []
+
+
+def _title_or_caption(meta: list[object]) -> str:
+    return str(meta[0]) if meta and meta[0] is not None else ""
+
+
+def _listed_items(
+    entries: list[object], project_id: str
+) -> tuple[list[CollectionItem], dict[str, int]]:
+    items: list[CollectionItem] = []
+    counts: dict[str, int] = {}
+    for entry in entries:
+        row = _as_list(entry)
+        if not row or not isinstance(row[0], str):
+            continue
+        col_id = _parent_id(row)
+        meta = _list_at(row, 3)
+        archived = len(meta) > 2 and bool(meta[2])
+        items.append(
+            CollectionItem(
+                item_id=row[0],
+                primary_media_id=_string_at(meta, 4),
+                collection_id=col_id,
+                caption=_title_or_caption(meta),
+                archived=archived,
+                project_id=_string_at(row, 4, project_id),
+            )
+        )
+        if col_id and not archived:
+            counts[col_id] = counts.get(col_id, 0) + 1
+    return items, counts
+
+
 def parse_collections_from_zzl0ze(
     frame: object, project_id: str
 ) -> tuple[list[CollectionRecord], list[CollectionItem]]:
@@ -217,59 +262,28 @@ def parse_collections_from_zzl0ze(
             f"Unexpected Zzl0ze response frame: {type(frame).__name__}", charged="no"
         )
 
-    raw_cols = _as_list(slots[0]) if len(slots) > 0 else []
-    raw_items = _as_list(slots[1]) if len(slots) > 1 else []
-
-    items: list[CollectionItem] = []
-    counts: dict[str, int] = {}
-    for entry in raw_items or []:
-        row = _as_list(entry)
-        if not row or not isinstance(row[0], str):
-            continue
-        item_id = row[0]
-        col_id = row[1] if len(row) > 1 and isinstance(row[1], str) and row[1].strip() else None
-        meta = _as_list(row[3]) if len(row) > 3 else None
-        caption = str(meta[0]) if meta and len(meta) > 0 and meta[0] is not None else ""
-        archived = bool(meta[2]) if meta and len(meta) > 2 and meta[2] is not None else False
-        primary_id = str(meta[4]) if meta and len(meta) > 4 and isinstance(meta[4], str) else ""
-        row_proj = str(row[4]) if len(row) > 4 and isinstance(row[4], str) else project_id
-        items.append(
-            CollectionItem(
-                item_id=item_id,
-                primary_media_id=primary_id,
-                collection_id=col_id,
-                caption=caption,
-                archived=archived,
-                project_id=row_proj,
-            )
-        )
-        if col_id and not archived:
-            counts[col_id] = counts.get(col_id, 0) + 1
-
+    items, counts = _listed_items(_list_at(slots, 1), project_id)
     raw_records: list[CollectionRecord] = []
     archived_ids: set[str] = set()
     all_parents: dict[str, str | None] = {}
-    for entry in raw_cols or []:
+    for entry in _list_at(slots, 0):
         row = _as_list(entry)
         # A blank id would read as "the project root" wherever it is used as a target.
         if not row or not isinstance(row[0], str) or not row[0].strip():
             continue
         cid = row[0]
-        parent_id = row[1] if len(row) > 1 and isinstance(row[1], str) and row[1].strip() else None
-        meta = _as_list(row[2]) if len(row) > 2 else None
-        title = str(meta[0]) if meta and len(meta) > 0 and meta[0] is not None else ""
-        archived = bool(meta[2]) if meta and len(meta) > 2 and meta[2] is not None else False
+        parent_id = _parent_id(row)
+        meta = _list_at(row, 2)
         all_parents[cid] = parent_id
-        if archived:
+        if len(meta) > 2 and meta[2]:
             archived_ids.add(cid)
             continue
-        row_proj = str(row[3]) if len(row) > 3 and isinstance(row[3], str) else project_id
         raw_records.append(
             CollectionRecord(
                 collection_id=cid,
-                title=title,
+                title=_title_or_caption(meta),
                 parent_collection_id=parent_id,
-                project_id=row_proj,
+                project_id=_string_at(row, 3, project_id),
             )
         )
 
@@ -333,17 +347,14 @@ def parse_collection_record(frame: object, project_id: str) -> CollectionRecord:
     if not row or not isinstance(row[0], str) or not row[0].strip():
         raise WireFormatError(f"Unexpected collection response frame: {frame!r}", charged="no")
     cid = row[0]
-    parent_id = row[1] if len(row) > 1 and isinstance(row[1], str) and row[1].strip() else None
-    meta = _as_list(row[2]) if len(row) > 2 else None
-    title = str(meta[0]) if meta and len(meta) > 0 and meta[0] is not None else ""
+    title = _title_or_caption(_list_at(row, 2))
     if not title.strip():
         raise WireFormatError(f"Collection response has no title: {frame!r}", charged="no")
-    row_proj = str(row[3]) if len(row) > 3 and isinstance(row[3], str) else project_id
     return CollectionRecord(
         collection_id=cid,
         title=title,
-        parent_collection_id=parent_id,
-        project_id=row_proj,
+        parent_collection_id=_parent_id(row),
+        project_id=_string_at(row, 3, project_id),
         path=title,
     )
 
@@ -374,27 +385,20 @@ def build_move_to_collection_payload(
 
 def parse_move_to_collection_response(frame: object) -> list[dict[str, Any]]:
     """Parse ``pGCYOe`` response for a collection move mutation."""
-    rows = _as_list(frame)
-    if not rows or not rows[0]:
-        raise WireFormatError(f"Unexpected pGCYOe move response frame: {frame!r}", charged="no")
-    items_list = _as_list(rows[0])
-    if items_list is None:
+    items_list = _list_at(_as_list(frame) or [], 0)
+    if not items_list:
         raise WireFormatError(f"Unexpected pGCYOe move response frame: {frame!r}", charged="no")
     moved: list[dict[str, Any]] = []
     for entry in items_list:
         item = _as_list(entry)
         if not item or not isinstance(item[0], str):
             continue
-        col_id = item[1] if len(item) > 1 and isinstance(item[1], str) and item[1].strip() else None
-        meta = _as_list(item[3]) if len(item) > 3 else None
-        primary_id = str(meta[4]) if meta and len(meta) > 4 and isinstance(meta[4], str) else ""
-        proj_id = str(item[4]) if len(item) > 4 and isinstance(item[4], str) else ""
         moved.append(
             {
                 "item_id": item[0],
-                "collection_id": col_id,
-                "primary_media_id": primary_id,
-                "project_id": proj_id,
+                "collection_id": _parent_id(item),
+                "primary_media_id": _string_at(_list_at(item, 3), 4),
+                "project_id": _string_at(item, 4),
             }
         )
     if not moved:

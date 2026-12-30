@@ -3584,6 +3584,28 @@ class TestSelectVideoDurationLocale:
         await VideoGenerationMixin._select_video_duration(page, 4, out_dir=None)
         assert await page.evaluate("window.clicked") == ["t2"]
 
+    @pytest.mark.parametrize("label", ["4秒", "4초"])
+    async def test_attached_units_match_in_python_and_chromium(self, page: Any, label: str) -> None:
+        assert _duration("4s").search(label)
+        await page.set_content(
+            _DURATION_TABS_HTML.format(tabs=_tabs("4×", "4K", "4७秒", label, "4s."))
+        )
+        await VideoGenerationMixin._select_video_duration(page, 4, out_dir=None)
+        assert await page.evaluate("window.clicked") == ["t3"]
+
+    async def test_translated_digits_are_matched(self, page: Any) -> None:
+        # Arabic and Persian pages write the number in their own digits (#2333).
+        await page.set_content(
+            _DURATION_TABS_HTML.format(tabs=_tabs("٤٨٠p", "٤K", "٤٨ ثانية", "٤ ثانية"))
+        )
+        await VideoGenerationMixin._select_video_duration(page, 4, out_dir=None)
+        assert await page.evaluate("window.clicked") == ["t3"]
+
+    @pytest.mark.parametrize("label", ["١٠ ثانية", "۱۰ ثانیه", "\u202b10 ثانية", "10s"])
+    async def test_two_digit_numbers_match_as_a_whole(self, label: str) -> None:
+        assert _duration("10s").search(label)
+        assert not _duration("1s").search(label)
+
     async def test_count_label_is_refused_for_the_same_number(self) -> None:
         # The old count tab `4x` must never be read as `--duration 4` (it bills 4 clips).
         assert not _duration("4s").search("4x")

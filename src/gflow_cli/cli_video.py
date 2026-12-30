@@ -85,6 +85,7 @@ from gflow_cli.cli_video_reporting import (
     _relocate_and_record_completed_video,
     _report_migrated_extend,
 )
+from gflow_cli.cli_video_seam import seam
 from gflow_cli.cli_video_upscale import upscale
 from gflow_cli.config import UiMode, get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup, OperationKind
@@ -2536,3 +2537,4 @@ video.add_command(upscale)
 video.add_command(edit)
 video.add_command(transcribe)
 video.add_command(captions)
+video.add_command(seam)

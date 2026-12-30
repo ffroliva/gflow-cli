@@ -82,6 +82,7 @@ CLI_TO_MCP: dict[str, str] = {
     "video assemble": "gflow_video_assemble",  # local, credit-free media processing
     "video transcribe": "gflow_video_transcribe",
     "video captions": "gflow_video_captions",
+    "video seam": "gflow_video_seam",
     "models": "gflow_list_models",  # bare `gflow models` is `models list` (#1196)
     "models list": "gflow_list_models",
     "models show": "gflow_list_models",  # the catalog carries every model's show detail

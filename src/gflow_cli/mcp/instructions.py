@@ -52,8 +52,9 @@ operator to restart without `--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is
 - **Agent instructions (0 credits):** `gflow_instructions_add`, `gflow_instructions_apply`,
   `gflow_instructions_list`, `gflow_instructions_rm`, `gflow_instructions_set_enabled`,
   `gflow_instructions_toggle_mode`.
-- **Local media, narration & image upscale:** `gflow_video_assemble`, `gflow_video_transcribe`,
-  `gflow_video_captions`, `gflow_voice_tts` (`gflow_narrate` is its deprecated name),
+- **Local media, narration & image upscale:** `gflow_video_assemble`, `gflow_video_seam`,
+  `gflow_video_transcribe`, `gflow_video_captions`,
+  `gflow_voice_tts` (`gflow_narrate` is its deprecated name),
   `gflow_svg_to_pptx` (SVG files to an editable deck; needs `pip install 'gflow-cli[pptx]'`),
   `gflow_upscale_image`. `gflow_voice_tts` with `provider='elevenlabs'` spends ElevenLabs credits
   and is refused under `--no-spend`. The image upscale tool accepts

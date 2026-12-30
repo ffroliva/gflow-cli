@@ -53,6 +53,7 @@ __all__ = [
     "direct_upscale_allowed",
     "choose_video_route",
     "direct_can_serve",
+    "missing_caption",
     "multi_ref_limit",
     "is_bare_t2v",
     "plan_visibility",
@@ -181,14 +182,23 @@ def _model_shape_measured(request: GenerateImageRequest) -> bool:
     if request.count != 1 or request.reference_entities or request.reference_entity_names:
         return False
     if request.aspect is not ImageAspect.PORTRAIT:
-        return request.model is ImageModel.BELUGA_THINKING_MED and all(
-            ref.in_project and ref.display_name and ref.display_name.strip() for ref in request.refs
+        return (
+            request.model is ImageModel.BELUGA_THINKING_MED
+            and all(ref.in_project for ref in request.refs)
+            and not missing_caption(request)
         )
     # Direct HTTP can reference a foreign image by ID (#933), or use a stand-in for a
     # missing caption (#1906). Only nano-pro keeps captioned in-project refs on the UI.
     return request.model is not ImageModel.GEM_PIX_2 or not any(
         ref.in_project and ref.display_name for ref in request.refs
     )
+
+
+def missing_caption(request: GenerateImageRequest) -> bool:
+    """Apply the same caption boundary to direct eligibility and composer fallback."""
+    if request.model is ImageModel.BELUGA_THINKING_MED:
+        return any(not (ref.display_name or "").strip() for ref in request.refs)
+    return any(not ref.display_name for ref in request.refs)
 
 
 def multi_ref_limit(request: GenerateImageRequest) -> str | None:
@@ -229,7 +239,7 @@ def _multi_ref_aspect_limit(request: GenerateImageRequest, measured: ImageAspect
         return f"several image references at {asked} ({supported} only)"
     if not all(ref.in_project for ref in refs):
         return "two image references that are not both in this project"
-    if not all(ref.display_name and ref.display_name.strip() for ref in refs):
+    if missing_caption(request):
         return "two image references with a blank caption"
     return None
 

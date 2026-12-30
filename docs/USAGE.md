@@ -153,6 +153,10 @@ gflow collection rename "Old/Path" "NewName" --project <PROJECT_ID> [--json]
 gflow collection delete "Old/Path" --project <PROJECT_ID> --yes [--json]
 ```
 
+Without `--profile`, these commands use the configured default or the only saved profile. If no
+profile exists, run `gflow auth login`; if multiple profiles have no default, run
+`gflow auth use <name>` or pass `--profile NAME`.
+
 Pass `--collection PATH_OR_ID` to single-prompt `gflow image t2i`, `gflow image i2i`, or `gflow image generate` to auto-move generated images into a collection (creating missing path segments).
 If Flow confirms only some items, or the move fails, the images stay saved and a warning names what
 was not moved (`missing_ids` or `collection_move_error` in `--json`).
@@ -768,6 +772,39 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
 
 MCP twin: `gflow_generate_audio` ([MCP](MCP.md)).
 
+## `gflow video seam`
+
+Read-only local helper to find the best cut point inside the overlap window between two sequential
+clips (end of `CLIP_A`, start of `CLIP_B`) before trimming and joining with `gflow video assemble`.
+Opens no browser, modifies no files, and spends no Flow credits. Needs the `chain` extra
+(`pip install 'gflow-cli[chain]'`); uses NumPy when installed and falls back to pure Python.
+
+```bash
+gflow video seam CLIP_A CLIP_B --overlap SECONDS [--max-score FLOAT] [--sample-fps FLOAT] [--json]
+```
+
+- **`--overlap SECONDS`** *(required, `(0, 60]`)*: overlap window at the end of `CLIP_A` and start of `CLIP_B`.
+- **`--max-score FLOAT`** *(default `0.2`, `(0, 1]`)*: maximum acceptable difference score. Exceeding it exits non-zero with `VideoAssemblyError` (`charged: "no"`).
+- **`--sample-fps FLOAT`** *(default `24.0`, `[1, 60]`)*: frame sampling rate for the 96×54 grayscale comparison.
+
+Use self-contained files such as MP4, MOV, MKV or WebM. Playlists are refused before decoding
+segments. Every sample in one clip is compared with every sample in the other, so the overlap
+in seconds multiplied by the sampling rate must be at most 240. At the default 24 fps the
+maximum overlap is 10 seconds. For a 60-second window use `--sample-fps 4`.
+If the first clip has no duration metadata, the decoder checks a rolling window of
+`--overlap` seconds throughout the clip. It stops if any window would retain more than
+16,384 frames, even if the final window fits. Choose a shorter overlap in that case.
+
+Reports `a_from`, `cut_a`, `cut_b`, `drift` (`cut_b - (cut_a - a_from)`), `score`, `nominal_score`,
+`max_score`, `sample_fps`, `frames_a`, and `frames_b`. Positive `drift` means the same moment lands
+later in `CLIP_B` than its nominal position.
+
+Only frames that start inside the overlap qualify. If the window contains no frame, increase
+`--overlap` to include one. Inspect the cut before trimming. A low score can also occur on two
+flat frames with no visible motion.
+
+MCP twin: `gflow_video_seam` ([MCP](MCP.md)).
+
 ## `gflow video transcribe` and `gflow video captions`
 
 Transcribe a local video or catalog media UUID to SubRip (`.srt`), then optionally burn those
@@ -1092,13 +1129,18 @@ is as useful as `2k`. gflow supports the flag with `nano3` only: the Nano Banana
 `nano2-lite` panes did not. Any other model is refused before a browser
 opens (exit 2 on the CLI, a `Resolution Needs Nano Banana 3` error envelope over MCP), and a pane that
 renders no such row (an account without it) fails before submit with exit 11, `charged: no`, naming
-the groups it showed. The request always takes Flow's UI: whether a direct `Z9cAtf` request accepts the
-field was **not measured** (the UI sends it as entry slot 17, `2` for 2K and `1` for 1K; a direct body
-carrying it needs an account where Flow accepts a Nano Banana 3 submit to test). Not measured either: the
-size of a 2K result (on the measured account Flow refused the spike's submits at both resolutions with
-the error string `PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE`; the spike could not tell
-which limit or entitlement produced it). `--resolution` is single-prompt
-only. The legacy `labs.google` arm and the agent-only composer refuse it (gflow does not drive a
+the groups it showed. An explicit resolution uses Flow's UI. The UI sends the choice in
+`Z9cAtf` entry slot 17 (`2` for 2K and `1` for 1K). Acceptance over direct HTTP is unmeasured.
+
+On 29 December 2026, a square Nano Banana 3 image made with `gflow image t2i`,
+`--aspect 1:1` and `--resolution 1k` was a 1024×1024 JPEG. On the same account,
+the MCP tool `gflow_generate_image` with
+`model="nano3"`, `aspect="1:1"` and `resolution="2k"` delivered a 2048×2048 JPEG.
+Each request produced one native image without an upscale. The Veo credit balance
+stayed unchanged. Image quotas still apply, and other aspect ratios have different dimensions.
+
+`--resolution` accepts a single prompt. The legacy `labs.google` arm and the agent-only
+composer refuse it (gflow does not drive a
 resolution control there), the experimental `evaluate_fetch`, `bearer` and `sapisidhash` transports
 refuse it before submit (exit 11, `charged: no`; their request carries no resolution), and because the request always takes the UI, a Flow media UUID from outside the
 `--project` (which only direct HTTP can send) exits 36 with it.

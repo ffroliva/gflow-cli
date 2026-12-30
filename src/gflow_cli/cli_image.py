@@ -886,7 +886,6 @@ def t2i(  # NOSONAR
                 project_id=project_id,
                 project_name=project_name,
                 collection=collection,
-                as_json=as_json,
                 output_format=output_format,
                 tool_specs=tool_specs,
             ),
@@ -1257,7 +1256,6 @@ async def _run_t2i(
     project_id: str | None = None,
     project_name: str | None = None,
     collection: str | None = None,
-    as_json: bool = False,
     output_format: str = "table",
     tool_specs: tuple[str, ...] = (),
 ) -> None:
@@ -1265,7 +1263,7 @@ async def _run_t2i(
     recorder = OperationRecorder.open(settings)
     project: ProjectInfo | None = None
     undownloaded: list[str] = []
-    is_json = as_json or output_format == OutputFormat.JSON.value
+    is_json = output_format == OutputFormat.JSON.value
     quiet_output = is_json or output_format == OutputFormat.ID.value
     try:
         check_request_models(profile_dir, [req.model])
@@ -1789,7 +1787,6 @@ def i2i(  # NOSONAR
             project_id=project_id,
             project_name=project_name,
             collection=collection,
-            as_json=as_json,
             output_format=output_format,
             tool_specs=tool_specs,
         ),
@@ -1830,7 +1827,6 @@ async def _run_i2i(
     project_id: str | None = None,
     project_name: str | None = None,
     collection: str | None = None,
-    as_json: bool = False,
     output_format: str = "table",
     tool_specs: tuple[str, ...] = (),
 ) -> None:
@@ -1843,7 +1839,7 @@ async def _run_i2i(
     req: GenerateImageRequest | None = None
     project: ProjectInfo | None = None
     undownloaded: list[str] = []
-    is_json = as_json or output_format == OutputFormat.JSON.value
+    is_json = output_format == OutputFormat.JSON.value
     quiet_output = is_json or output_format == OutputFormat.ID.value
     try:
         check_request_models(profile_dir, [params.model])

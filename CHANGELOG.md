@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also reads projects with downloaded files. Nothing is deleted.
 - **`gflow image upload --collection` and MCP `gflow_upload_image`** upload an image into a
   collection; uploading a flagged file again clears its flag.
+- **Read-only local video seam finder (`gflow video seam` / `gflow_video_seam`) (#2171).**
+  Samples the end of `CLIP_A` and start of `CLIP_B` at 96×54 grayscale (default `24` fps) and
+  reports `cut_a`, `cut_b`, `drift`, `score`, and `nominal_score` using normalized-intensity and
+  gradient-magnitude MAD. Uses PyAV from the `[chain]` extra (optional NumPy acceleration with a
+  pure-Python fallback), leaves `video assemble` unchanged, spends 0 credits, and fails with
+  `VideoAssemblyError` (`charged="no"`) when `score > --max-score`.
 - **Opt-in `--timings` word-level sidecar (`words/1`) for `gflow voice tts` (`gflow_voice_tts`) (#2102).**
   Writes `<out-file>.words.json` alongside the audio and adds `timings_path` to `--json` output.
   Edge and ElevenLabs provide native timings and require PyAV (`[chain]`) to measure MP3
@@ -57,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Contributor measurements cover the twelve new combinations. Each used zero Veo credits
   and counted toward the daily image quota. Explicit resolution, thinking level, characters
   and dropdown-only aspects still require the composer.
+- **Collection CLI profile setup errors use the typed preflight output.** `collection list`,
+  `create`, `move`, `rename` and `delete` now exit 2 with `charged: no` when no profile exists
+  or multiple profiles have no default. With `-o id`, profile setup errors go to stderr so
+  scripts receive no ID on failure. See the [collection setup steps](docs/USAGE.md#gflow-collection).
 - **Ambiguous character mentions now stop with exit 11.** If two character names
   such as `İ` and `i̇` match the same span after lowercasing, gflow reports the
   ambiguity instead of silently choosing one. A character still takes
@@ -71,11 +81,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   use the SVG defaults for omitted offsets and blur. Unsupported filters, explicit filter
   bounds and invalid shadow coordinates are counted under `degraded.filter`.
 
+- **Ambiguous duration or output count controls now stop the run with exit 23 (#2333).** If several
+  controls on `flow.google.com` match the requested value, gflow stops before submission.
+- **`gflow auth renew --json` (and `-o json`) emits typed preflight JSON errors when no profile can be resolved (#601).**
+  Without `--profile` or `--all`, running with no saved profiles or with several profiles and no
+  default now emits the standard `no-profile` or `no-default-profile` JSON error envelope and exits
+  `2` instead of printing plain text. Plain-text output, `--all`, explicit `--profile` result rows,
+  and mutual-exclusion errors are unchanged.
+
 ### Fixed
 
 - **`media trash` and `media restore` (and the MCP twins) work on uploaded images.** Flow takes an
   item id, which the catalog does not hold for an upload, so Flow refused the media id with `code=5`.
   gflow now reads the item id from the project's listing, also for an id the catalog does not know.
+- **`--duration` on right-to-left Flow pages (#2333).** The slider now moves up from its minimum in
+  either reading direction. Duration and count checks recognise Arabic and Persian digits and
+  leading direction marks.
 - **`image i2i --ref` sends an image of the project directly by its media id, also when its local file
   is kept.** It went through Flow's composer, whose picker lists only images outside every
   collection, so an image inside one stopped with exit 32. This holds for `nano2` at the five common

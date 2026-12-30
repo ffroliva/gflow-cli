@@ -319,6 +319,7 @@ def _register_surfaces() -> None:
     from gflow_cli.mcp import video_captions_tools as _video_captions_tools
     from gflow_cli.mcp import video_edit_tools as _video_edit_tools
     from gflow_cli.mcp import video_extend_tools as _video_extend_tools
+    from gflow_cli.mcp import video_seam_tools as _video_seam_tools
 
     # Access them to satisfy pyright unused import check
     _ = (
@@ -341,6 +342,7 @@ def _register_surfaces() -> None:
         _video_captions_tools,
         _video_extend_tools,
         _video_edit_tools,
+        _video_seam_tools,
     )
     _apply_no_spend_policy()
 

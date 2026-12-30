@@ -21,6 +21,7 @@ import pytest
 
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.video import VideoModel
+from gflow_cli.errors import CreditCapExceededError
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 
@@ -45,15 +46,37 @@ async def test_mcp_r2v_omni12_duration_reaches_the_live_slider(
     seen: dict[str, Any] = {}
     real_apply = MigratedComposer.apply_video_settings
 
-    async def apply_then_stop(self: MigratedComposer, page: Any, request: Any) -> None:
-        await real_apply(self, page, request)
-        seen["model"], seen["duration"] = request.model, request.duration
+    async def read_back(self: MigratedComposer, page: Any, request: Any) -> None:
         pane = await self._open_pane(page)  # pyright: ignore[reportPrivateUsage]
         try:
             slider = pane.locator("flow-duration-slider input[type='range']")
-            seen["index"] = await slider.input_value()
+            assert await slider.count() == 1
+            index = await slider.input_value()
         finally:
             await self._close_pane(page, strict=True)  # pyright: ignore[reportPrivateUsage]
+        seen.update(model=request.model, duration=request.duration, index=index)
+
+    async def apply_then_stop(self: MigratedComposer, page: Any, request: Any) -> None:
+        try:
+            await real_apply(self, page, request)
+        except CreditCapExceededError as exc:
+            # The settings pane checks the quote after binding the slider (#2333).
+            if (
+                request.max_credits != 0
+                or exc.max_credits != 0
+                or exc.route != "flow.google.com settings pane"
+                or exc.quoted is None
+                or exc.quoted <= 0
+                or exc.charged != "no"
+            ):
+                raise
+            try:
+                await read_back(self, page, request)
+            except Exception as read_error:
+                raise exc from read_error
+            seen["quote"] = exc.quoted
+            raise
+        await read_back(self, page, request)
         raise _StopBeforeUploadError("settings applied; aborting before upload or Send")
 
     monkeypatch.setattr(MigratedComposer, "apply_video_settings", apply_then_stop)
@@ -74,3 +97,9 @@ async def test_mcp_r2v_omni12_duration_reaches_the_live_slider(
     assert seen["duration"] == 9
     assert seen["index"] == "6", f"slider bound index {seen['index']}, wanted 6 (9s)"
     assert result.get("status") != "completed", result
+    if "quote" in seen:
+        assert result["status"] == "failed"
+        error = result["error"]
+        assert error["type"] == CreditCapExceededError.problem_type
+        assert error["exit_code"] == 45 and error["charged"] == "no"
+        assert error["max_credits"] == 0 and error["quoted"] == seen["quote"]

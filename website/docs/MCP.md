@@ -224,7 +224,15 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 > `working`; once it has finished it answers `completed`, and its `result` field holds the
 > same reply `wait=true` returns (files, project id, seed). **A failed generation is
 > `completed` too, with `result.isError: true`** — SEP-2663 keeps `failed` for protocol
-> errors — so check `isError` before you use the files. `tasks/cancel` aborts the job locally
+> errors — so check `isError` before you use the files.
+>
+> For example, with the Tasks extension declared, call `gflow_generate_image` once
+> with `wait=false`. Poll `tasks/get` with the same `taskId` until it leaves `working`.
+> On successful completion, read `result.structuredContent.files`. A live check with
+> the Python SDK on 29 December 2026 returned a path to one 2048×2048 JPEG for a
+> square Nano Banana 3 image at `resolution="2k"`. Polling required no second submission.
+>
+> `tasks/cancel` aborts the job locally
 > and answers with an empty acknowledgement; `tasks/get` then answers `cancelled`. It is the
 > same abort as the CLI's `gflow cancel <id>` (#1198), whichever server runs the job: a job
 > not yet submitted to Flow (pending, or claimed but stopped at its submit gate) is stored
@@ -343,6 +351,16 @@ Credit-free (0 credits) wire tools for managing Flow project collections (nested
 `collection` and `parent` take a UUID or the full path from the project root; a bare name is a root folder, never a search. Create, move, rename and delete wait until Flow's listing shows the change (about 10 s, about 45 s at most; a later step still reads once); `listing_pending: true` means it did not yet, so list the collections before creating the same path again.
 
 Local folders follow collections: files generated with `collection` are saved under `<output dir>/<collection path>/` and move with `gflow_move_to_collection` and `gflow_rename_collection` (reported in `local_files`; an explicit `output_file` is never moved). Items deleted in Flow keep their local files and are flagged: `out_of_sync` in `gflow_list_collections`, `out_of_sync_at` in `gflow_show_media`.
+
+## Video Seam Tool
+
+Only frames starting inside the overlap qualify. If either window contains no frame, the tool
+returns `VideoAssemblyError`. See [video seam](USAGE.md#gflow-video-seam) for cut times and scoring.
+Use self-contained clips. Playlists are refused and `overlap × sample_fps` must be at most 240.
+
+Read-only, credit-free local tool (requires the `chain` extra; optional NumPy acceleration):
+
+* `gflow_video_seam(clip_a, clip_b, overlap, max_score=0.2, sample_fps=24.0)`: Compares the last `overlap` seconds of `clip_a` against the first `overlap` seconds of `clip_b` at 96×54 grayscale and returns `a_from`, `cut_a`, `cut_b`, `drift`, `score`, `nominal_score`, `max_score`, `sample_fps`, `frames_a`, and `frames_b`. Input paths are confined to `GFLOW_CLI_OUTPUT_DIR` and `GFLOW_CLI_MCP_INPUT_DIRS` over HTTP, or over stdio when `GFLOW_CLI_MCP_INPUT_DIRS` is set. Fails with `VideoAssemblyError` (`charged: "no"`) when `score > max_score`.
 
 ---
 
