@@ -434,6 +434,16 @@ def test_a_handled_error_that_hides_its_cause_records_where_it_was_raised(
     assert "jane" not in keys[0]
 
 
+def test_an_error_found_while_parsing_options_records_where_it_was_raised(_tele_env: Path) -> None:
+    (_tele_env / "tools").mkdir()
+    (_tele_env / "tools" / "broken.toml").write_text("this is not = = toml", encoding="utf-8")
+    result = CliRunner().invoke(main, ["image", "generate", "a lake", "--tool", "broken"])
+    assert result.exit_code == 11
+    keys = [r[3] for r in _rows(_tele_env) if r[2] == "crash"]
+    assert len(keys) == 1
+    assert keys[0].startswith("handled ConfigurationError from TOMLDecodeError <- tools.loader:")
+
+
 def test_a_handled_error_with_a_specific_exit_code_records_no_fingerprint(_tele_env: Path) -> None:
     _run_failing_command(ContentPolicyError(detail="refused"), as_json=False)
     assert not [r for r in _rows(_tele_env) if r[2] == "crash"]

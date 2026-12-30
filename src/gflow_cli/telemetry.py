@@ -778,8 +778,9 @@ class CountingGroup(click.Group):
 
 
 def _invocation_outcome(exc: BaseException) -> str:
-    if isinstance(exc, SystemExit):
+    if isinstance(exc, (SystemExit, click.exceptions.Exit)):
         note_handled_error(exc.__context__)  # the error its handler turned into this exit
+    if isinstance(exc, SystemExit):
         if isinstance(exc.code, int):
             return str(exc.code)
         return "0" if exc.code is None else "1"
