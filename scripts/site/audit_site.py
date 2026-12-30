@@ -11,9 +11,11 @@ only part of WCAG: a clean run is not a conformance claim.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urljoin, urlsplit
 from urllib.request import urlopen
 
@@ -36,7 +38,7 @@ _FACTS = """() => ({
   h1: document.querySelectorAll('h1').length,
 })"""
 # The documentation theme names its scheme on an element; other pages follow the browser.
-_SCHEMES = {"light": "default", "dark": "slate"}
+_SCHEMES: dict[Literal["light", "dark"], str] = {"light": "default", "dark": "slate"}
 # Some text is transparent until it is scrolled into view, and axe skips transparent text.
 _REVEAL = """async () => {
   for (let y = 0; y < document.body.scrollHeight; y += innerHeight / 2) {
@@ -84,31 +86,56 @@ def _pages(base: str) -> list[str]:
 
 
 def _audit(urls: list[str], axe: Path) -> Iterator[tuple[str, str]]:
-    from playwright.sync_api import sync_playwright
+    from playwright.async_api import Browser, async_playwright
 
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        for browser_scheme, theme_scheme in _SCHEMES.items():
-            # A new page per scheme: the theme answers a later change by restoring its own.
-            page = browser.new_page(color_scheme=browser_scheme, reduced_motion="reduce")
+    async def audit_scheme(
+        browser: Browser, browser_scheme: Literal["light", "dark"], theme_scheme: str
+    ) -> list[tuple[str, str]]:
+        context = await browser.new_context(color_scheme=browser_scheme, reduced_motion="reduce")
+        found: list[tuple[str, str]] = []
+        try:
+            page = await context.new_page()
             for url in urls:
-                answer = page.goto(url)
+                answer = await page.goto(url)
                 if answer is None or not answer.ok:
-                    yield url, "does not open"
+                    found.append((url, "does not open"))
                     continue
-                page.wait_for_timeout(300)  # the theme finishes the page after load
+                await page.wait_for_timeout(300)  # the theme finishes the page after load
                 # No search result shows an error page.
                 if browser_scheme == "light" and not url.endswith("/404.html"):
-                    for problem in seo_problems(page.evaluate(_FACTS)):
-                        yield url, problem
-                page.evaluate(_REVEAL)
+                    for problem in seo_problems(await page.evaluate(_FACTS)):
+                        found.append((url, problem))
+                await page.evaluate(_REVEAL)
                 # axe cannot decide the contrast of text over a gradient or an image.
-                page.add_style_tag(content=_PLAIN)
-                page.add_script_tag(path=axe)
-                for problem in page.evaluate(_AXE, [theme_scheme, _OPT_IN]):
-                    yield url, f"{browser_scheme}: {problem}"
-            page.close()
-        browser.close()
+                await page.add_style_tag(content=_PLAIN)
+                await page.add_script_tag(path=axe)
+                for problem in await page.evaluate(_AXE, [theme_scheme, _OPT_IN]):
+                    found.append((url, f"{browser_scheme}: {problem}"))
+        finally:
+            await context.close()
+        return found
+
+    async def audit() -> list[tuple[str, str]]:
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch()
+            try:
+                results = await asyncio.gather(
+                    *(
+                        audit_scheme(browser, browser_scheme, theme_scheme)
+                        for browser_scheme, theme_scheme in _SCHEMES.items()
+                    ),
+                    return_exceptions=True,
+                )
+            finally:
+                await browser.close()
+        found: list[tuple[str, str]] = []
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+            found.extend(result)
+        return found
+
+    yield from asyncio.run(audit())
 
 
 def main() -> int:

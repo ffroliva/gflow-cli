@@ -5,7 +5,8 @@ import io
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Barrier, Thread
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
@@ -64,10 +65,19 @@ class _Quiet(SimpleHTTPRequestHandler):
         pass
 
 
+def _installed_audit(urls: list[str], axe: Path) -> list[tuple[str, str]]:
+    api = pytest.importorskip("playwright.async_api")
+    try:
+        return list(audit_site._audit(urls, axe))
+    except api.Error as exc:
+        if "Executable doesn't exist" not in str(exc):
+            raise
+        pytest.skip("Playwright Chromium is not installed")
+
+
 def test_each_scheme_is_checked_as_a_reader_sees_it(tmp_path: Path) -> None:
     """The page behaves like the published ones: the theme answers a change of the browser's
     scheme late, and a block is transparent until it is scrolled into view."""
-    api = pytest.importorskip("playwright.sync_api")
     (tmp_path / "404.html").write_text(
         """<!DOCTYPE html><html lang="en"><body data-md-color-scheme="default">
         <div style="height: 3000px"></div><p style="opacity: 0">late</p><script>
@@ -91,11 +101,7 @@ def test_each_scheme_is_checked_as_a_reader_sees_it(tmp_path: Path) -> None:
     Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}/404.html"
     try:
-        found = list(audit_site._audit([url], axe))
-    except api.Error as exc:
-        if "Executable doesn't exist" not in str(exc):
-            raise
-        pytest.skip("Playwright Chromium is not installed")
+        found = _installed_audit([url], axe)
     finally:
         server.shutdown()
         server.server_close()
@@ -103,6 +109,82 @@ def test_each_scheme_is_checked_as_a_reader_sees_it(tmp_path: Path) -> None:
         (url, "light: default false opacity 1 x1: p"),
         (url, "dark: slate true opacity 1 x1: p"),
     ]
+
+
+def test_schemes_overlap_but_each_keeps_its_url_order(tmp_path: Path) -> None:
+    events: list[tuple[str, str, str]] = []
+    first_page = Barrier(2, timeout=15)
+
+    class Handler(_Quiet):
+        def do_GET(self) -> None:
+            parsed = urlsplit(self.path)
+            if parsed.path == "/event":
+                query = parse_qs(parsed.query)
+                if query["kind"] == ["finish"] and query["page"] == ["one"]:
+                    # Require both audits to reach axe, regardless of scheduler latency.
+                    first_page.wait()
+                events.append((query["kind"][0], query["scheme"][0], query["page"][0]))
+                self.send_response(204)
+                self.end_headers()
+                return
+            super().do_GET()
+
+    for name in ("one", "two"):
+        html = f"""<!doctype html><html><head><title>Page</title>
+        <meta name="description" content="{"d" * 120}">
+        <link rel="canonical" href="https://local/page">
+        <meta property="og:image" content="https://local/image.png">
+        </head><body data-md-color-scheme="default"><h1>Page</h1><script type="module">
+        const scheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        await fetch(`/event?kind=begin&scheme=${{scheme}}&page=PAGE`);
+        </script></body></html>"""
+        (tmp_path / f"{name}.html").write_text(
+            html.replace("PAGE", name),
+            encoding="utf-8",
+        )
+    axe = tmp_path / "axe.js"
+    axe.write_text(
+        """window.axe = { run: async () => {
+          const scheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          await fetch(`/event?kind=finish&scheme=${scheme}&page=${location.pathname.slice(1, -5)}`);
+          return { violations: [] };
+        } };""",
+        encoding="utf-8",
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(tmp_path)))
+    Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    urls = [f"{base}/one.html", f"{base}/two.html"]
+    try:
+        assert _installed_audit(urls, axe) == []
+        for scheme in ("light", "dark"):
+            assert [event for event in events if event[1] == scheme] == [
+                ("begin", scheme, "one"),
+                ("finish", scheme, "one"),
+                ("begin", scheme, "two"),
+                ("finish", scheme, "two"),
+            ]
+        starts = [events.index(("begin", scheme, "one")) for scheme in ("light", "dark")]
+        finishes = [events.index(("finish", scheme, "one")) for scheme in ("light", "dark")]
+        assert max(starts) < min(finishes)
+
+        axe.write_text(
+            """window.axe = { run: async () => {
+              if (document.body.dataset.mdColorScheme === 'slate')
+                throw new Error('synthetic axe failure');
+              return { violations: [] };
+            } };""",
+            encoding="utf-8",
+        )
+        from playwright.async_api import Error
+
+        with pytest.raises(Error, match="synthetic axe failure"):
+            list(audit_site._audit(urls[:1], axe))
+        axe.write_text("window.axe = { run: async () => ({ violations: [] }) };", encoding="utf-8")
+        assert list(audit_site._audit(urls[:1], axe)) == []
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_the_site_is_audited_before_it_is_uploaded() -> None:
