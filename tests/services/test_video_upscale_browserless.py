@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from gflow_cli.api import _flow_media_edit, flow_wire
@@ -17,14 +18,29 @@ from gflow_cli.api._flow_media_edit import (
 )
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
 from gflow_cli.api.generation_route import catalog_workflow_id, upscale_aspect_slot
+from gflow_cli.api.transports.direct_http import _upscale
 from gflow_cli.api.transports.direct_http._upscale import upscale_source
 from gflow_cli.config import get_settings
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import RateLimitError
+from gflow_cli.errors import RateLimitError, UpscaleUnavailableError, WireFormatError
 from gflow_cli.services import video_upscale
 from gflow_cli.services.video_upscale import upscale_without_browser
-from tests.api.transports.test_direct_http_upscale import _GIF, _SOURCE, _catalog
-from tests.api.transports.test_direct_http_upscale_browserless import _OLD_WF, _listing
+from tests.api.transports.test_direct_http_upscale import (
+    _GIF,
+    _MP4_360,
+    _MP4_720,
+    _MP4_1080,
+    _ORIG_URL,
+    _SOURCE,
+    _UP,
+    _UP_720,
+    _UP_URL,
+    UpscaleFlow,
+    _catalog,
+    _downloads,
+    _reply,
+)
+from tests.api.transports.test_direct_http_upscale_browserless import _OLD_WF, _listing, _wire
 from tests.api.transports.test_direct_http_video import _PROJECT, _WF, _frame
 
 _GIF_REPLY = _frame("QZasKb", [base64.b64encode(_GIF).decode()])
@@ -127,6 +143,137 @@ async def test_an_unresolved_clip_leaves_the_menu_path(
     assert sent == ["Zzl0ze"]
     row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
     assert upscale_source(_SOURCE, "270p", row) is None  # the menu path
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scale", "stays_direct"), [("1080p", False), ("720p", False), ("270p", True)]
+)
+async def test_an_aspect_the_listing_does_not_confirm_is_never_sent_1929(
+    monkeypatch: pytest.MonkeyPatch,
+    profile_dir: Path,
+    tmp_path: Path,
+    scale: str,
+    stays_direct: bool,
+) -> None:
+    """The token-free reads carry no aspect and still run; the export request does."""
+    _catalog()
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(3))})
+
+    assert await _run(profile_dir, tmp_path, scale=scale) is None
+
+    assert len(sent) > 1  # the listing, then the free reads
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert (upscale_source(_SOURCE, scale, row) is not None) is stays_direct
+
+
+def _unconfirmed_export(monkeypatch: pytest.MonkeyPatch, **replies: list[str]) -> UpscaleFlow:
+    """Same workflow, known aspect slot, but no recognized video model (#1929)."""
+    _catalog()
+    listing = _frame("Zzl0ze", _listing(2, model="unrecognized"))
+    flow = UpscaleFlow({"Zzl0ze": [listing], **replies})
+    _wire(monkeypatch, flow)
+    client = _upscale._client
+    monkeypatch.setattr(_upscale, "_client", lambda _: client(httpx.MockTransport(flow)))
+    return flow
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [4, 7])
+async def test_unconfirmed_aspect_without_a_usable_export_keeps_the_menu(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path, status: int
+) -> None:
+    flow = _unconfirmed_export(monkeypatch, jwpduf=[_reply("jwpduf", _UP, status)])
+    assert await _run(profile_dir, tmp_path, "1080p") is None
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert upscale_source(_SOURCE, "1080p", row) is None
+    assert flow.events == ["Zzl0ze", "jwpduf"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scale", [None, "1080p", "720p"])
+@pytest.mark.parametrize("running", [True, False])
+async def test_unconfirmed_aspect_reads_existing_export_without_menu_or_submit(
+    monkeypatch: pytest.MonkeyPatch,
+    profile_dir: Path,
+    tmp_path: Path,
+    scale: str | None,
+    running: bool,
+) -> None:
+    small = scale == "720p"
+    derived, mp4 = (_UP_720, _MP4_720) if small else (_UP, _MP4_1080)
+    states = [2, 3] if running else [3]
+    downloads = [_reply("as29s", derived, 3, url=_UP_URL.replace(_UP, derived))]
+    if small:
+        downloads.insert(0, _reply("as29s", _WF, 3, url=_ORIG_URL))
+    flow = _unconfirmed_export(
+        monkeypatch,
+        jwpduf=[_reply("jwpduf", derived, status) for status in states],
+        as29s=downloads,
+    )
+    _downloads(flow, *([_MP4_360, mp4] if small else [mp4]))
+
+    result = await _run(profile_dir, tmp_path, scale)
+
+    assert result and Path(str(result.target)).read_bytes() == mp4
+    fetch = ["as29s", "GET flow-content.google"]
+    assert flow.events == ["Zzl0ze"] + (fetch if small else []) + ["jwpduf"] * len(states) + fetch
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [2, 3])
+@pytest.mark.parametrize("throttle", [True, False])
+async def test_unconfirmed_aspect_does_not_fall_through_after_an_export_read_fails(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path, status: int, throttle: bool
+) -> None:
+    flow = _unconfirmed_export(monkeypatch, jwpduf=[_reply("jwpduf", _UP, status)])
+    read = flow_wire.read_text
+
+    async def fail_after_record(*args: Any) -> str:
+        if "jwpduf" in flow.events:
+            if throttle:
+                raise RateLimitError("throttled")
+            raise WireReadUnavailable(WireFallbackReason.HTTP_ERROR)
+        return await read(*args)
+
+    monkeypatch.setattr(flow_wire, "read_text", fail_after_record)
+    with pytest.raises(RateLimitError if throttle else WireFormatError) as caught:
+        await _run(profile_dir, tmp_path, "1080p")
+    assert caught.value.charged == "no"
+    assert caught.value.resolved_next_action() == ("retry_after" if throttle else "none")
+    assert flow.events == ["Zzl0ze", "jwpduf"]
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_aspect_failed_render_stops_before_the_menu(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    flow = _unconfirmed_export(
+        monkeypatch, jwpduf=[_reply("jwpduf", _UP, state) for state in (2, 7)]
+    )
+    with pytest.raises(UpscaleUnavailableError) as caught:
+        await _run(profile_dir, tmp_path, "1080p")
+    assert caught.value.charged == "no"
+    assert flow.events == ["Zzl0ze", "jwpduf", "jwpduf"]
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_aspect_failed_download_cannot_resubmit_or_leak_the_url(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    flow = _unconfirmed_export(
+        monkeypatch, jwpduf=[_reply("jwpduf", _UP, 3)], as29s=[_reply("as29s", _UP, 3, url=_UP_URL)]
+    )
+
+    def timeout() -> httpx.Response:
+        raise httpx.ReadTimeout("private URL: " + _UP_URL)
+
+    flow.download = timeout
+    with pytest.raises(WireFormatError) as caught:
+        await _run(profile_dir, tmp_path, "1080p")
+    assert caught.value.charged == "no"
+    assert "private URL" not in str(caught.value) and _UP_URL not in str(caught.value)
+    assert flow.events == ["Zzl0ze", "jwpduf", "as29s", "GET flow-content.google"]
 
 
 @pytest.mark.asyncio

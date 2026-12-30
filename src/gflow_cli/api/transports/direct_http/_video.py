@@ -75,6 +75,8 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger(__name__)
 
+POLL_INTERVAL_S = 5.0  # Between jwpduf polls, as measured for the direct transport.
+
 _RECONCILE_HINT = (
     "Flow may have accepted this video request before the error, so gflow did not resend "
     "it. Check the project in Flow for the new clip before running the command again."

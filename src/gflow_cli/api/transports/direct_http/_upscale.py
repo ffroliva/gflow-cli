@@ -56,7 +56,7 @@ from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client
 from gflow_cli.api.transports.direct_http._parse import existing_record
 from gflow_cli.api.transports.direct_http._route import upscale_route
 from gflow_cli.api.transports.direct_http._session import _project_shell, _session_headers
-from gflow_cli.api.transports.direct_http._video import _fetch_clip, _poll, _reader
+from gflow_cli.api.transports.direct_http._video import POLL_INTERVAL_S, _fetch_clip, _poll, _reader
 from gflow_cli.api.transports.frame_builder import build_rpc_body
 from gflow_cli.api.transports.migrated_video_upscale import (
     _check_mp4_resolution,
@@ -255,23 +255,38 @@ async def browserless_upscale(
     project_id: str,
     *,
     http_transport: httpx.AsyncBaseTransport | None = None,
+    poll_existing: bool = False,
 ) -> bytes | None:
-    """The file from the token-free reads with no browser, or ``None`` when the upscale needs
-    a token (or a read failed): the browser path then runs as before and decides."""
+    """Return a token-free export or hand off to the browser with ``None``.
+
+    Where only the menu could take over, finish a known export here. A menu click
+    could start a second export instead of polling the one Flow already acknowledged.
+    """
 
     async def read(rpcid: str, payload: object) -> str:
         return await flow_wire.read_text(profile_dir, rpcid, cast("list[Any]", payload))
 
+    poll_existing = poll_existing and source.scale in ("720p", "1080p")
+    existing = None
     try:
         async with _client(http_transport) as client:
             data, existing = await _before_submit(client, read, source, project_id)
-            if data is None and existing is not None and existing.is_done:
-                data = await _fetch_clip(client, read, existing)
-                _check_mp4_resolution(data, source.scale)
-            elif data is None and existing is not None:  # running: the browser path polls it
+            if existing is not None and (existing.is_done or poll_existing):
+                data = await _read_existing_export(client, read, source, existing)
+            elif existing is not None:  # running: the direct browser path polls it
                 log.info("direct.upscale_browserless_running", media_id=source.media_id)
-    except Exception as exc:  # noqa: BLE001 - nothing was sent (a throttle included): the
-        # browser path decides, since whether Flow throttles the page as well is unmeasured
+    except Exception as exc:
+        if poll_existing and existing is not None:
+            if isinstance(exc, GFlowError):
+                exc.charged = "no"
+                raise
+            raise WireFormatError(
+                detail=f"Could not read the existing {source.scale} export. No new export started.",
+                route="video.upscale",
+                charged="no",
+                next_action="none",
+                remediation_hint="Check the existing export in Flow.",
+            ) from None
         log.info("direct.upscale_browserless_unavailable", cause=type(exc).__name__)
         return None
     if data is not None:
@@ -281,6 +296,21 @@ async def browserless_upscale(
             workflow_id=source.workflow_id,
             scale=source.scale,
         )
+    return data
+
+
+async def _read_existing_export(
+    client: httpx.AsyncClient,
+    read: Callable[[str, object], Awaitable[str]],
+    source: UpscaleSource,
+    record: GenerationRecord,
+) -> bytes:
+    if not record.is_done:
+        record = await _poll(read, _expected_id(source), _POLL_TIMEOUT_S, POLL_INTERVAL_S)
+        if not record.is_done:
+            raise _unavailable(source, record.failure_message, route="batchexecute:jwpduf")
+    data = await _fetch_clip(client, read, record)
+    _check_mp4_resolution(data, source.scale)
     return data
 
 

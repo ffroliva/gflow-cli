@@ -6,8 +6,9 @@ listing is read first. It wins where it names another workflow than the local ca
 the catalog lacks, or holds from before an extension, #1900), and fills a catalogued clip's
 missing aspect; a clip resolved from it keeps the download menu at 4K. Below 4K an unreadable
 listing leaves the catalog row; at 4K, which spends credits, a row the listing did not confirm
-(the read off, failed, or naming no routable record) keeps the download menu. Anything else,
-and any failure of these reads (a throttle included), leaves the browser path to run as before.
+(the read off, failed, or naming no routable record) keeps the download menu. When a matching
+workflow lacks a usable aspect, finish an existing 720p or 1080p export here. Only a new
+export should go to the menu.
 """
 
 from __future__ import annotations
@@ -78,8 +79,10 @@ async def upscale_without_browser(
     if settings.wire_reads:
         listed = await read_listed_row(profile_dir, project_id, media_id)
     same_workflow = listed is not None and listed["workflow_id"] == catalog_workflow_id(row)
+    unconfirmed = None
     if same_workflow and upscale_aspect_slot(listed) is None:
-        listed = None  # the workflow agrees, the aspect is unconfirmed: the row stands below 4K
+        # The workflow agrees, the aspect is unconfirmed: the row serves the free reads only.
+        unconfirmed, listed = listed, None
     if listed is None and exported == "4k":  # billed: never on an unconfirmed row
         remember_listed_row(profile_dir, media_id, {"source": UNCONFIRMED})
         return None
@@ -90,8 +93,16 @@ async def upscale_without_browser(
         remember_listed_row(profile_dir, media_id, listed)
         row = listed
     source = upscale_source(media_id, exported, row)
-    data = None if source is None else await browserless_upscale(profile_dir, source, project_id)
+    data = (
+        None
+        if source is None
+        else await browserless_upscale(
+            profile_dir, source, project_id, poll_existing=unconfirmed is not None
+        )
+    )
     if data is None:
+        if unconfirmed is not None and exported != "270p":  # the export request sends the aspect
+            remember_listed_row(profile_dir, media_id, unconfirmed)  # unroutable: the menu
         return None
     target = write_target(settings, upscale_out_path(out_path, media_id, scale, exported))
     await write_asset_async(target, data, charged="no", next_action="fix_input")  # 0 credits
