@@ -6,6 +6,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
@@ -103,6 +104,76 @@ def test_each_scheme_is_checked_as_a_reader_sees_it(tmp_path: Path) -> None:
         (url, "light: default false opacity 1 x1: p"),
         (url, "dark: slate true opacity 1 x1: p"),
     ]
+
+
+def test_schemes_overlap_but_each_keeps_its_url_order(tmp_path: Path) -> None:
+    events: list[tuple[str, str, str]] = []
+
+    class Handler(_Quiet):
+        def do_GET(self) -> None:
+            parsed = urlsplit(self.path)
+            if parsed.path == "/event":
+                query = parse_qs(parsed.query)
+                events.append((query["kind"][0], query["scheme"][0], query["page"][0]))
+                self.send_response(204)
+                self.end_headers()
+                return
+            super().do_GET()
+
+    for name in ("one", "two"):
+        html = f"""<!doctype html><html><head><title>Page</title>
+        <meta name="description" content="{"d" * 120}">
+        <link rel="canonical" href="https://local/page">
+        <meta property="og:image" content="https://local/image.png">
+        </head><body data-md-color-scheme="default"><h1>Page</h1><script type="module">
+        const scheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        await fetch(`/event?kind=begin&scheme=${{scheme}}&page=PAGE`);
+        </script></body></html>"""
+        (tmp_path / f"{name}.html").write_text(
+            html.replace("PAGE", name),
+            encoding="utf-8",
+        )
+    axe = tmp_path / "axe.js"
+    axe.write_text(
+        """window.axe = { run: async () => {
+          const scheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          await fetch(`/event?kind=finish&scheme=${scheme}&page=${location.pathname.slice(1, -5)}`);
+          return { violations: [] };
+        } };""",
+        encoding="utf-8",
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(tmp_path)))
+    Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    urls = [f"{base}/one.html", f"{base}/two.html"]
+    try:
+        assert list(audit_site._audit(urls, axe)) == []
+        for scheme in ("light", "dark"):
+            assert [event for event in events if event[1] == scheme] == [
+                ("begin", scheme, "one"),
+                ("finish", scheme, "one"),
+                ("begin", scheme, "two"),
+                ("finish", scheme, "two"),
+            ]
+        starts = [events.index(("begin", scheme, "one")) for scheme in ("light", "dark")]
+        finishes = [events.index(("finish", scheme, "one")) for scheme in ("light", "dark")]
+        assert max(starts) < min(finishes)
+
+        axe.write_text(
+            """window.axe = { run: async () => {
+              if (document.body.dataset.mdColorScheme === 'slate')
+                throw new Error('synthetic axe failure');
+              return { violations: [] };
+            } };""",
+            encoding="utf-8",
+        )
+        with pytest.raises(Exception, match="synthetic axe failure"):
+            list(audit_site._audit(urls[:1], axe))
+        axe.write_text("window.axe = { run: async () => ({ violations: [] }) };", encoding="utf-8")
+        assert list(audit_site._audit(urls[:1], axe)) == []
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_the_site_is_audited_before_it_is_uploaded() -> None:
