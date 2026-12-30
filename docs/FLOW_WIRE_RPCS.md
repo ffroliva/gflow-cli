@@ -121,6 +121,12 @@ on build `20261110.00_p0`; the key was `Xa` on `20261108.05_p0`). The key and th
 names are minified and change between builds, so nothing should hard-code them. This
 table and the list below cover the ones gflow has a reason to know.
 
+For a read-only longitudinal summary of an archive copied to a developer-selected directory,
+run ``uv run python scripts/dev/spike_rpc_archive.py <inventory-directory>``. It validates
+first-seen ordering, predecessor links, module sets and stored ID deltas before reporting
+consecutive-build changes; invalid or ambiguous records reject the report. This summarizes ID
+sets only and does not identify renames or establish descriptor stability.
+
 ### Backend method of each id (build `20260929.10_p1`)
 
 Until at least build `20260929.10_p1`, each descriptor named its backend method, as in
