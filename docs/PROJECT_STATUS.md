@@ -6,6 +6,29 @@
 
 ## Current release
 
+**v0.125.0 — beta.** Flow collections that local folders follow, a guided installer, and MCP requests that can be repeated without generating twice.
+
+**Security.**
+- **Logs are scrubbed of known credential formats as a last step**, whichever part of gflow wrote them. A secret in a format gflow does not know can remain.
+- **An MCP job refuses a local file that was replaced while it waited**, and a release is published only from a tag signed by a listed key.
+
+**Added.**
+- **`gflow collection`** and its MCP twins, `--collection` on image commands and `image upload`, and local folders that follow the collection.
+- **Guided installers and `gflow setup`** for Windows, macOS and Linux.
+- **`idempotency_key`** on the MCP generation tools: a repeated request gets the recorded outcome (#2238). Measured on Flow with images; the video tools offline only.
+- **`gflow video seam`** (#2171) and word timings with `gflow voice tts --timings` (#2102).
+
+**Changed.**
+- **`nano3` can go over direct HTTP at all five classic aspect ratios**, with no reference or with one or two.
+
+**Fixed.**
+- **`media trash` and `media restore` work on uploaded images**, and an image inside a collection works as an `image i2i` reference.
+- **`--duration` and the output count on right-to-left Flow pages** (#2333): the settings only; a finished video is not measured, so #2333 stays open.
+
+Full ledger: [LIVE_VERIFICATION_v0.125.0](LIVE_VERIFICATION_v0.125.0.md).
+
+<details><summary>v0.124.0 — ElevenLabs narration and MCP tasks</summary>
+
 **v0.124.0 — beta.** ElevenLabs text-to-speech, MCP tasks as the 2026 protocol defines them, and secrets removed from more diagnostic text.
 
 **Security.**
@@ -22,6 +45,8 @@
 - **Paid narration is not billed twice for one file**, and running out of ElevenLabs credits exits 37 (#2103).
 
 Full ledger: [LIVE_VERIFICATION_v0.124.0](LIVE_VERIFICATION_v0.124.0.md).
+
+</details>
 
 <details><summary>v0.123.0 — request secrets kept out of the log, refused downloads explained</summary>
 
@@ -1509,6 +1534,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Flow collections with matching local folders; guided installers and `gflow setup`; repeatable MCP requests; `nano3` over direct HTTP at five aspect ratios | ✅ done (v0.125.0) |
 | ElevenLabs text-to-speech with a credit limit; MCP tasks for clients that declare the extension; signed links and tokens removed from more diagnostic text | ✅ done (v0.124.0) |
 | Security and fix release: request headers and links kept out of the browser engine's errors; refusal reasons for downloads; no advice to generate again after a refused download; uncaptioned `video i2v` frames; `nano3` with 2 to 5 references over direct HTTP | ✅ done (v0.123.0) |
 | Retired models refused with a replacement; `gflow reconcile`; `gflow serve` input directories; prompt history and `gflow_show_media`; `gflow request-key`; `--env-file`; Python 3.14 | ✅ done (v0.122.0) |

@@ -22,8 +22,6 @@ uv run --frozen gflow setup
 
 Bir MCP istemcisini bu şekilde bağlarsanız depoyu ve `.venv` dizinini aynı konumda tutun. Depoyu taşırsanız ortamı `uv sync` ile yeniden oluşturun. İstemcideki `gflow` sunucu komutunu `.venv/bin/gflow` dosyasının (Windows’ta `.venv\Scripts\gflow.exe`) yeni mutlak yoluyla değiştirip istemciyi yeniden başlatın. Sihirbaz mevcut kayıtları korur.
 
-> **PyPI’daki 0.124.0 sürümünde** `gflow setup` yoktur. Aşağıdaki betikler bu sürümü ilk kez kurarken CLI’ı yükler ve ardından 11 çıkış koduyla durur. Sihirbazı kullanmak için yukarıdaki komutu çalıştırın.
-
 Depo kök dizininde işletim sisteminize uygun komutu çalıştırın.
 
 **Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
@@ -63,7 +61,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Başsız (headless)** (doğrudan HTTP; tarayıcı yalnızca reCAPTCHA belirtecini üretir)
 
-| Komut | v0.124.0'daki tarayıcı kipi | Neden |
+| Komut | v0.125.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `image t2i` | headless | `nano2` ile beş klasik ölçülmüş en-boy oranından birinde (adet 1-4) veya `nano2-lite` / `nano3` ile 9:16, adet 1, referanssız metinden görsele; `--thinking-level` olmadan: ölçülmüş görsel biçimleri (dokuz açılır menü oranı Flow'un pencereli arayüzünü kullanır) |
 | `image generate` | headless | `t2i` veya `i2i` olarak çözümlenir; çözümlenen komuta aynı kurallar uygulanır |
@@ -96,7 +94,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Pencereli (headed)** (Flow'un arayüzü)
 
-| Komut | v0.124.0'daki tarayıcı kipi | Neden |
+| Komut | v0.125.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `auth login` | headed | Etkileşimli oturum açma; bir kez ekran gerekir |
 | `auth accept-upload-terms` | headed | Hesap sahibi Flow'un video yükleme koşullarını profil başına bir kez, terminalden kaydeder; değerin başsız kalıcılığı ölçülmedi |
@@ -120,7 +118,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 
 **Tarayıcı yok**
 
-| Komut | v0.124.0'daki tarayıcı kipi | Neden |
+| Komut | v0.125.0'daki tarayıcı kipi | Neden |
 |---|---|---|
 | `video assemble` | none | Yerel ffmpeg işlemi |
 | `video captions` | none | Yerel ffmpeg işlemi |

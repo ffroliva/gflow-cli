@@ -25,8 +25,6 @@ uv run --frozen gflow setup
 
 If you connect an MCP client this way, keep the checkout and its `.venv` in place. If you move the checkout, recreate the environment with `uv sync` and edit the client’s `gflow` server command to point to the new absolute path to `.venv/bin/gflow` (`.venv\Scripts\gflow.exe` on Windows). Restart the client. Setup preserves existing entries.
 
-> **PyPI v0.124.0** does not include `gflow setup`. On a fresh install of that version, the scripts below install the CLI and then exit with code 11. Use the command above for guided setup.
-
 From the repository root, choose the command for your system.
 
 **Windows · PowerShell** · [install.ps1](https://github.com/ffroliva/gflow-cli/blob/develop/install.ps1)
@@ -67,7 +65,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (direct HTTP; the browser only mints the reCAPTCHA token)
 
-| Command | Browser mode in v0.124.0 | Why |
+| Command | Browser mode in v0.125.0 | Why |
 |---|---|---|
 | `image t2i` | headless | Text-to-image with `nano2` (count 1-4) or `nano3` (count 1) at one of the five classic measured aspects, or `nano2-lite` at 9:16, count 1, no reference; no `--thinking-level`; `--resolution 1k` or `--resolution 2k` (`nano3` only) uses Flow’s headed UI. These are the measured image shapes (the nine dropdown ratios use Flow’s headed UI) |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
@@ -100,7 +98,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (Flow's UI)
 
-| Command | Browser mode in v0.124.0 | Why |
+| Command | Browser mode in v0.125.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `auth accept-upload-terms` | headed | The account owner records Flow's video upload terms once per profile, in a terminal; headless persistence of the value is unmeasured |
@@ -124,7 +122,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **No browser**
 
-| Command | Browser mode in v0.124.0 | Why |
+| Command | Browser mode in v0.125.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
