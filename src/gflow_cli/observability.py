@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, TextIO
 import structlog
 
 from gflow_cli.config import LogFormat, LogLevel
+from gflow_cli.data.redaction import scrub_secrets, scrub_value
 from gflow_cli.errors import ContentPolicyError, GFlowError, WireFormatError
 
 if TYPE_CHECKING:
@@ -131,6 +132,25 @@ def resolves_to_json(fmt: LogFormat) -> bool:
     return fmt == LogFormat.JSON
 
 
+# Left for the renderer: ``ConsoleRenderer`` formats it through ``_scrubbed_traceback``.
+_EXC_INFO = "exc_info"
+
+
+def _scrub_event(_logger: Any, _method: str, event_dict: Any) -> Any:
+    """Remove credentials from a finished event, whichever call site put them there."""
+    exc_info = event_dict.pop(_EXC_INFO, None)
+    scrubbed = scrub_value(event_dict)
+    if exc_info is not None:
+        scrubbed[_EXC_INFO] = exc_info
+    return scrubbed
+
+
+def _scrubbed_traceback(sio: TextIO, exc_info: Any) -> None:
+    text = io.StringIO()
+    structlog.dev.plain_traceback(text, exc_info)
+    sio.write(scrub_secrets(text.getvalue()))
+
+
 def configure_logging(
     log_format: LogFormat = LogFormat.AUTO, log_level: LogLevel = LogLevel.WARNING
 ) -> None:
@@ -148,6 +168,11 @@ def configure_logging(
     locals out of serialized exceptions. TEXT logs let ``ConsoleRenderer``
     format the exception with ``plain_traceback``: its default formatter is
     Rich's, which prints frame locals.
+
+    The last step before either renderer removes credentials from the event
+    (:func:`~gflow_cli.data.redaction.scrub_value`). It is a backstop for a call
+    site that forgot to, not a reason to log one: a secret in a format no rule
+    knows still passes.
     """
     log_format = LogFormat.JSON if resolves_to_json(log_format) else LogFormat.TEXT
 
@@ -158,16 +183,16 @@ def configure_logging(
         structlog.processors.StackInfoRenderer(),
     ]
     if log_format == LogFormat.TEXT:
-        processors.append(
-            structlog.dev.ConsoleRenderer(
-                colors=True, exception_formatter=structlog.dev.plain_traceback
-            )
-        )
+        processors += [
+            _scrub_event,
+            structlog.dev.ConsoleRenderer(colors=True, exception_formatter=_scrubbed_traceback),
+        ]
     else:
         processors += [
             structlog.processors.ExceptionRenderer(
                 structlog.tracebacks.ExceptionDictTransformer(show_locals=False),
             ),
+            _scrub_event,
             structlog.processors.JSONRenderer(),
         ]
     structlog.configure(

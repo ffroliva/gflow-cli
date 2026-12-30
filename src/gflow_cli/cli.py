@@ -1279,6 +1279,11 @@ def serve(port: int, host: str, profile: str | None, transport: str, no_spend: b
                 "[dim]Set it in .env (CWD or $GFLOW_CLI_HOME) or as an environment variable.[/dim]"
             )
             sys.exit(11)
+        console.print(
+            "[yellow]Warning:[/yellow] gflow serve does not encrypt. On a network, others can "
+            "read the token and use your account.\n"
+            "[dim]Use an SSH tunnel or a TLS proxy (gflow docs mcp).[/dim]"
+        )
 
     if transport == "sse":
         console.print(

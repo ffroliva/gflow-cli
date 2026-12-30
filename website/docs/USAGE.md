@@ -4507,7 +4507,7 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
   differ, and so do a bare `video t2v`, where Flow picks the model, and one that names that model.
 - **A key may change between gflow versions.** Compare keys made by the same version.
 - **It is not an idempotency token.** Flow never sees the key, and submitting twice generates
-  and charges twice, every segment of a `video extend` included ([`idempotent_submit` is `no`](CAPABILITIES.md)). After an unclear outcome
+  and charges twice, every segment of a `video extend` included ([the CLI has no idempotent submit](CAPABILITIES.md)). After an unclear outcome
   (`charged: maybe`, `next_action: reconcile`), check Flow before you retry.
 
 From Python: `gflow_cli.canonical.canonicalize_argv(argv)` returns the same `path`, `params` and

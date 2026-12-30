@@ -246,7 +246,7 @@ git commit -m "chore(release): v<NEW_VERSION>"
   entry. `_check_version_agreement` checks both; a half-bump fails the gate.
 - The release-prep commit must NOT carry a `Co-Authored-By` trailer (see reminders).
 
-**12. Tag the release commit.** Use `-s` for a signed annotated tag so GitHub shows **"Verified"** AND `.github/workflows/release.yml` passes the signed-tag gate (unsigned or lightweight tags are rejected by CI).
+**12. Tag the release commit.** Use `-s` for a signed annotated tag so GitHub shows **"Verified"** AND `.github/workflows/release.yml` passes the trusted-signer gate (a tag that no listed key signed is refused).
 
 First confirm `develop` has not moved since step 5 — anything merged there in the
 meantime is not in this branch and would ship in the *next* release while its
@@ -276,23 +276,21 @@ git tag -s v<NEW_VERSION> -m "v<NEW_VERSION>"
 ```
 
 Signing requirements:
-- **SSH signing (preferred):** `git config --global gpg.format ssh` + `user.signingkey` pointing at your public key.
-- **GPG:** any registered GPG key works.
-- Run `git config --global user.signingkey` to confirm a key is configured.
+- **SSH signing only:** `git config --global gpg.format ssh` + `user.signingkey` pointing at your public key.
+- That key must be listed in `.github/allowed_signers` **on `develop`**. A new key goes in by its own
+  pull request, merged before the tag is pushed.
 
-Confirm the tag actually carries a signature (this is what CI checks):
+Run the check the release workflow runs, before pushing the tag:
 
 ```bash
-git cat-file -p v<NEW_VERSION> | grep -c "BEGIN SSH SIGNATURE"   # expect 1 (or "BEGIN PGP SIGNATURE" for GPG)
+git fetch origin +refs/heads/develop:refs/remotes/origin/develop &&
+  uv run python scripts/ci/verify_release_tag.py v<NEW_VERSION>   # expect exit 0
 ```
 
-> **Benign local-verify error:** `git tag -v v<NEW_VERSION>` may fail with
-> `gpg.ssh.allowedSignersFile needs to be configured`. This is a *local
-> verification-config* gap only — the tag IS validly signed and CI still passes
-> (CI greps for the signature header, above). To make local verify work once and
-> for all, create an allowed-signers file (`<your-email> ssh-rsa AAAA...`) and run
-> `git config --global gpg.ssh.allowedSignersFile <path>`. See the `release-signing`
-> memory for the exact recipe. Do NOT treat this error as a signing failure.
+If it refuses, **STOP**: the workflow will refuse too. Delete the local tag, fix the key or its
+listing, and sign again. A signature that is merely present proves nothing: the tags from v0.7.0
+to v0.48.0 carry one that git does not accept (GitHub reports the two sampled as `invalid`), and
+looking only for the signature header cannot notice that.
 
 **13. Push the tag first** (bypasses branch protection; triggers the CI release workflow immediately):
 
@@ -442,7 +440,7 @@ Upon completing a Release:
 - **NEVER** `--no-verify` past hooks. Fix the underlying issue.
 - **NEVER** write "fixed", "works" or "supported" in the changelog, the release notes or an announcement for a change whose measurement is not on record. List it as `not measured` instead ([AGENTS.md § Statement of done](../../AGENTS.md#statement-of-done--measured-and-verified-or-not-done)).
 - **NEVER** push directly to `main` — branch protection will reject it. Always use a PR.
-- A `git tag -v` `allowedSignersFile` error is **benign** (verify-only) — the tag is still signed and CI passes. Don't treat it as a failure.
+- A bare `git tag -v` fails without a configured `allowedSignersFile`. Use `scripts/ci/verify_release_tag.py` (step 12) instead; **its** refusal is a STOP.
 - **CONFIRM with the user before the step 13 tag push** — it's the irreversible PyPI + public Release trigger.
 - If quality gates fail at step 4, **STOP**. Surface the failures to the user.
 - If doc-review fails at step 10, **STOP**. Fix before committing.

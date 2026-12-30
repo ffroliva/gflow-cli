@@ -36,6 +36,7 @@ async def generate_gemini_image(
     browser_visibility: str | None,
     output_file: str | None,
     wait: bool,
+    idempotency_key: str | None,
     rate_limited: Callable[[], Awaitable[dict[str, Any] | None]],
 ) -> dict[str, Any]:
     """Validate Gemini's narrower input surface and queue without Flow resolution."""
@@ -92,6 +93,7 @@ async def generate_gemini_image(
         task_type="i2i" if reference_images else "t2i",
         payload=payload,
         wait=wait,
+        idempotency_key=idempotency_key,
     )
     result["params"] = {
         "prompt": prompt,

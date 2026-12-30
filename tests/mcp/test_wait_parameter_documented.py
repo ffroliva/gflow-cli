@@ -28,6 +28,14 @@ def test_both_generation_tools_take_wait(mcp_server: Any) -> None:
     assert set(_tools_with_wait(mcp_server)) >= set(GENERATION_TOOLS)
 
 
+@pytest.mark.parametrize("name", (*GENERATION_TOOLS, "gflow_extend_video", "gflow_edit_video"))
+def test_keyed_call_documents_a_pending_reply_even_when_waiting(mcp_server: Any, name: str) -> None:
+    params = mcp_server._tool_manager._tools[name].parameters["properties"]
+    description = params["idempotency_key"]["description"]
+    for phrase in ("wait=true", "pending", "task_id", "same key", "polling alone"):
+        assert phrase in description, f"{name}: idempotency_key lacks {phrase!r}"
+
+
 @pytest.mark.parametrize("phrase", REQUIRED_PHRASES)
 def test_wait_description_names_the_queued_contract(mcp_server: Any, phrase: str) -> None:
     for name, prop in _tools_with_wait(mcp_server).items():

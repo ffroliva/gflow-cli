@@ -9,6 +9,7 @@ directory; what flow.google.com cannot drive yet is refused before any browser s
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import tempfile
@@ -110,43 +111,68 @@ def _paths(
     return path, (_confine(out_dir) if out_dir else None)
 
 
-def _load(
+async def _load(
     path: Path, manifest_toml: str | None, clips_dir: Path | None, flow_host: str
-) -> tuple[MovieManifest, Path | None]:
+) -> tuple[Path, str | None] | None:
     """Refuse a running run id, then parse and check the manifest; ``ValueError`` names the
     problem. An inline manifest replaces the stored one only once every check passes, so a
-    refused call never changes what a queued run of the same run id will read."""
+    refused call never changes what a queued run of the same run id will read.
+    Return the clips directory and inline digest, or None when rate limited."""
     try:
         with run_lock(path, "gflow_movie_run (checking the manifest)"):
-            return _checked_and_stored(path, manifest_toml, clips_dir, flow_host)
+            return await _checked_and_stored(path, manifest_toml, clips_dir, flow_host)
     except ConfigurationError as exc:
         if exc.route:  # a provider refusal keeps its typed envelope
             raise
         raise ValueError(exc.detail) from None
 
 
-def _checked_and_stored(
-    path: Path, manifest_toml: str | None, clips_dir: Path | None, flow_host: str
-) -> tuple[MovieManifest, Path | None]:
-    source = path
-    if manifest_toml is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Created exclusively under a fresh name, so the write never follows a planted link.
-        fd, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".pending")
-        with os.fdopen(fd, "w", encoding="utf-8") as staged:
-            staged.write(manifest_toml)
-        source = Path(name)
+def _staged(path: Path, content: bytes) -> Path:
+    """Write ``content`` beside ``path``. The name is fresh and created exclusively, so the
+    write never follows a planted link."""
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".pending")
     try:
+        with os.fdopen(fd, "wb") as staged:
+            staged.write(content)
+    except OSError:
+        Path(name).unlink(missing_ok=True)
+        raise
+    return Path(name)
+
+
+async def _checked_and_stored(
+    path: Path, manifest_toml: str | None, clips_dir: Path | None, flow_host: str
+) -> tuple[Path, str | None] | None:
+    source = path
+    digest = None
+    try:
+        if manifest_toml is not None:
+            content = manifest_toml.encode("utf-8")
+            source = _staged(path, content)
+            digest = hashlib.sha256(content).hexdigest()
         manifest = _checked(source, flow_host, MovieState.state_path_for(path))
         if clips_dir is None and manifest.output_dir:
             clips_dir = _confine(manifest.output_dir)
-    except (ValueError, ConfigurationError):  # a bad state file too: never keep the staged copy
+        if clips_dir is None:
+            default_dir = (
+                path.parent
+                if manifest_toml is not None
+                else resolve_batch_output_dir(
+                    cli_override=None,
+                    config_value=None,
+                    output_root=get_settings().output_dir,
+                    kind="videos",
+                )
+            )
+            clips_dir = _confine(str(default_dir))
+        if not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
+            return None
+        if source != path:
+            source.replace(path)
+        return clips_dir, digest
+    finally:
         if source != path:
             source.unlink(missing_ok=True)
-        raise
-    if source != path:
-        source.replace(path)
-    return manifest, clips_dir
 
 
 def _checked(path: Path, flow_host: str, state_path: Path) -> MovieManifest:
@@ -225,45 +251,38 @@ async def gflow_movie_run(  # noqa: PLR0913
     settings = get_settings()
     cap = max_credits if max_credits is not None else settings.max_credits
     problem = _input_problem(manifest_path, manifest_toml, run_id, cap)
-    headed = (browser_visibility or "").lower() == "headed"  # the parameter is case-insensitive
-    if problem is None and headed and not has_display():
-        problem = "browser_visibility='headed' needs a display, and this server has none."
     if problem is not None:
         return _bad(problem)
+    visibility = common._browser_visibility(browser_visibility)  # pyright: ignore[reportPrivateUsage]
+    if isinstance(visibility, dict):
+        return visibility
+    if visibility == "headed" and not has_display():
+        return _bad("browser_visibility='headed' needs a display, and this server has none.")
+    resolved = common._resolve_and_validate_profile(profile)  # pyright: ignore[reportPrivateUsage]
+    if isinstance(resolved, dict):
+        return resolved
     try:
         path, clips_dir = _paths(manifest_path, manifest_toml, run_id, out_dir)
-        _, clips_dir = _load(path, manifest_toml, clips_dir, settings.flow_host)
+        loaded = await _load(path, manifest_toml, clips_dir, settings.flow_host)
     except NameRuleError:
         raise  # _guarded's envelope names the field (#1808)
     except ValueError as exc:
         return _bad(str(exc))
-    if clips_dir is None:
-        clips_dir = (
-            path.parent
-            if manifest_toml is not None
-            else resolve_batch_output_dir(
-                cli_override=None,
-                config_value=None,
-                output_root=settings.output_dir,
-                kind="videos",
-            )
-        )
-        try:
-            clips_dir = _confine(str(clips_dir))
-        except ValueError as exc:
-            return _bad(str(exc))
+    if loaded is None:
+        common.log.warning("mcp.tool.rate_limited", tool="gflow_movie_run")
+        return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
+    clips_dir, digest = loaded
 
-    resolved = common._resolve_and_validate_profile(profile)  # pyright: ignore[reportPrivateUsage]
-    if isinstance(resolved, dict):
-        return resolved
     payload: dict[str, Any] = {
         "manifest_path": str(path),
         "out_dir": str(clips_dir.resolve()),
         "max_credits": cap,
         "fail_fast": fail_fast,
         "run_id": run_id,
-        "browser_visibility": browser_visibility,
+        "browser_visibility": visibility,
     }
+    if digest is not None:
+        payload["input_sha256"] = {str(path): digest}
     return await common._run_generation_task(  # pyright: ignore[reportPrivateUsage]
         profile=resolved, task_type="movie", payload=payload, wait=wait
     )

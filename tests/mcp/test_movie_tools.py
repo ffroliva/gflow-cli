@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -49,6 +50,67 @@ def test_a_bad_run_id_is_refused(world: dict[str, Any], run_id: str) -> None:
 def test_an_oversized_inline_manifest_is_refused(world: dict[str, Any]) -> None:
     big = _manifest() + "#" * (64 * 1024)
     _refused(_call(world, manifest_toml=big, run_id="big", max_credits=10), "larger than")
+
+
+def test_a_movie_run_takes_a_rate_limit_token(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.mcp import tools
+
+    async def deny() -> bool:
+        return False
+
+    with patch.object(tools, "_run_generation_task", return_value={"status": "pending"}):
+        queued = _call(world, manifest_toml=_manifest(), run_id="limited", wait=False)
+    assert queued["status"] == "pending"
+    stored = world["out"] / "movies" / "limited" / "movie.toml"
+    assert stored.read_text(encoding="utf-8") == _manifest()
+
+    monkeypatch.setattr(tools._rate_limiter, "acquire", deny)
+    result = _call(world, manifest_toml=_manifest(("s3",)), run_id="limited", max_credits=10)
+    assert result["status"] == "rate_limited"
+    assert world["submits"] == []
+    assert stored.read_text(encoding="utf-8") == _manifest()
+    assert not list(stored.parent.glob("*.pending"))
+
+
+def test_a_failed_manifest_write_leaves_no_staged_file(tmp_path: Path) -> None:
+    from gflow_cli.mcp import movie_tools
+
+    real = os.fdopen
+
+    def full_disk(fd: int, mode: str) -> Any:
+        stream = real(fd, mode)
+        stream.close()
+        raise OSError("No space left on device")
+
+    with patch.object(movie_tools.os, "fdopen", full_disk), pytest.raises(OSError, match="space"):
+        movie_tools._staged(tmp_path / "movie.toml", b"title = 1")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_invalid_visibility_preserves_the_queued_manifest(world: dict[str, Any]) -> None:
+    stored = world["out"] / "movies" / "keep" / "movie.toml"
+    stored.parent.mkdir(parents=True)
+    stored.write_text(_manifest(), encoding="utf-8")
+    result = _call(world, manifest_toml=_manifest(("s3",)), run_id="keep", browser_visibility="bad")
+    _refused(result, "bad")
+    assert stored.read_text(encoding="utf-8") == _manifest()
+
+
+def test_a_manifest_swapped_before_enqueue_is_refused(world: dict[str, Any]) -> None:
+    from gflow_cli.mcp import tools
+    from gflow_cli.worker.input_integrity import input_digests
+
+    def swap(payload: dict[str, Any]) -> dict[str, str]:
+        Path(payload["manifest_path"]).write_text(_manifest(("s3",)), encoding="utf-8")
+        return input_digests(payload)
+
+    with patch.object(tools, "input_digests", swap):
+        result = _call(world, manifest_toml=_manifest(), run_id="swap")
+
+    _refused(result, "changed")
+    assert world["submits"] == []
 
 
 # --- scenarios 7-9: confinement ---------------------------------------------------------

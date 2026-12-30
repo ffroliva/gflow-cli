@@ -182,6 +182,24 @@ class QueueRepository:
             updated_at=now,
         )
 
+    def enqueue_once(
+        self, task_id: str, profile_name: str, task_type: str, payload: dict[str, Any]
+    ) -> bool:
+        """Insert the row unless ``task_id`` already has one; whether this call inserted it."""
+        now = _utc_now()
+        with self._store.transaction(immediate=True):
+            cursor = self._store.conn.execute(
+                """
+                INSERT INTO generation_queue(
+                    task_id, profile_name, task_type, payload_json, status, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, 'pending', ?, ?)
+                ON CONFLICT(task_id) DO NOTHING
+                """,
+                (task_id, profile_name, task_type, json.dumps(payload), now, now),
+            )
+        return cursor.rowcount == 1
+
     def get_task(self, task_id: str) -> QueueTask | None:
         row = self._store.conn.execute(
             f"SELECT {_TASK_COLUMNS} FROM generation_queue WHERE task_id = ?",  # noqa: S608 - constants and ? placeholders only, values stay bound
@@ -702,16 +720,20 @@ def recover_task(
     repo: QueueRepository,
     task_id: str,
     lease: Callable[[str], ProfileLease] | None = None,
+    *,
+    detached_reason: str | None = None,
 ) -> str | None:
-    """Settle one ``processing`` row whose job is gone; ``None`` if left (its lease is taken,
-    the row moved on, or a lock or store error, which is logged)."""
+    """Settle a processing row whose job is gone, or return None if busy or already settled.
+
+    A detached job that stopped before claiming its row can also settle it while pending.
+    """
     lease_for_task = lease or partial(make_task_lease, repo.store.path)
     held = None
     acquired = False
     try:
         held = lease_for_task(task_id)
         acquired = held.try_acquire()
-        return _settle_if_processing(repo.store, task_id) if acquired else None
+        return _settle_if_processing(repo.store, task_id, detached_reason) if acquired else None
     except (GFlowError, OSError) as exc:  # a lock/store error must not block server startup
         logger.warning("task_recovery_failed", task_id=task_id, exc_info=exc)
         return None
@@ -723,23 +745,27 @@ def recover_task(
                 logger.warning("task_lease_release_failed", task_id=task_id, exc_info=exc)
 
 
-def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
+def _settle_if_processing(
+    store: DataStore, task_id: str, detached_reason: str | None
+) -> str | None:
     """Settle one interrupted row from the row as it reads inside the write; ``None`` if left."""
     with store.transaction(immediate=True):
         row = store.conn.execute(
             "SELECT status, checkpoint_json, profile_name FROM generation_queue WHERE task_id = ?",
             (task_id,),
         ).fetchone()
-        if row is None or row["status"] != "processing":
+        eligible = ("processing", "pending") if detached_reason else ("processing",)
+        if row is None or row["status"] not in eligible:
             return None
         checkpoint = json.loads(row["checkpoint_json"]) if row["checkpoint_json"] else None
         status = classify_interrupted(checkpoint)
+        reason = detached_reason or "daemon restart"
         store.conn.execute(
             "UPDATE generation_queue SET status = ?, error_json = ?, updated_at = ? "
             "WHERE task_id = ?",
             (
                 status,
-                json.dumps(_recovery_error(status, "daemon restart", row["profile_name"])),
+                json.dumps(_recovery_error(status, reason, row["profile_name"])),
                 _utc_now(),
                 task_id,
             ),

@@ -183,7 +183,7 @@ def test_issue_vocabulary_is_present_and_server_cancel_is_honest() -> None:
     }
     assert doc["credits.balance"] == "partial"  # Veo credits only; image quotas unread
     assert doc["cancel.server"] == "no"
-    assert doc["idempotent_submit"] == "no"
+    assert doc["idempotent_submit"] == "partial"  # MCP idempotency_key only (#2238)
     # #1194 is not built: no CLI --no-wait / status / wait. The MCP task path covers
     # part of it, which is what `partial` says — never a bare `yes`.
     for key in ("submit.no_wait", "status", "wait"):

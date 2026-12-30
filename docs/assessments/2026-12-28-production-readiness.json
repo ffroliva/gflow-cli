@@ -1,0 +1,389 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-28",
+  "repository": "https://github.com/ffroliva/gflow-cli",
+  "audited_commit": "9d98050f85bf83a542c6013fe5ca0cc43456ff62",
+  "assessed_commit": "5a3c2824d2966c7be5a02418cef4373c72dc5733",
+  "verdict": {
+    "production_ready": "not_established",
+    "reason": "Offline and account-free evidence only. No generation path was run against Flow for this change set, and the project's own nightly canary is red."
+  },
+  "findings": [
+    {
+      "id": 1,
+      "title": "Release tag signatures and trusted signers",
+      "classification": "confirmed_defect",
+      "severity": "high",
+      "status": "fixed_offline_verified",
+      "sources": [
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/.github/workflows/release.yml"
+      ],
+      "behaviour_at_audited_commit": "The release job searched the tag for the words BEGIN PGP or SSH SIGNATURE. Any key, or any tag message holding those words, passed.",
+      "existing_mitigations": [
+        "PyPI Trusted Publishing",
+        "PEP 740 provenance on the v0.124.0 wheel and sdist",
+        "tag must match the package version"
+      ],
+      "evidence": [
+        "python3 scripts/ci/verify_release_tag.py v0.124.0 -> exit 0",
+        "python3 scripts/ci/verify_release_tag.py v0.48.0 -> exit 1",
+        "of 160 v* tags 101 verify; 9 alphas are unsigned; the 50 signed tags v0.7.0 to v0.48.0 have an incorrect signature, cause unknown"
+      ],
+      "change": "The signature is verified against .github/allowed_signers, read from develop.",
+      "acceptance_criteria": [
+        "a tag signed by an unlisted key is refused",
+        "an unsigned, lightweight or renamed tag is refused",
+        "removing a key on develop revokes it"
+      ],
+      "commits": [
+        "7d2c9e54"
+      ],
+      "residual_risk": "No ruleset protects v* tags, and the job runs the workflow file of the tagged commit, so someone who can push a tag can also change this check. A tag ruleset and required reviewers on the pypi environment close that; both are settings."
+    },
+    {
+      "id": 2,
+      "title": "Branch protection and required checks",
+      "classification": "confirmed_misalignment",
+      "severity": "medium",
+      "status": "documented_owner_action",
+      "sources": [
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/docs/GITHUB.md"
+      ],
+      "behaviour_at_audited_commit": "zizmor is required on main but not develop. pip-audit, the storage container tests, sharpit and the two base guards are not required on main. The develop ruleset has an administrator bypass.",
+      "existing_mitigations": [
+        "ruleset 16480267 forbids deletion and force pushes on both branches",
+        "main binds administrators"
+      ],
+      "evidence": [
+        "gh api repos/ffroliva/gflow-cli/rulesets/25428466",
+        "gh api repos/ffroliva/gflow-cli/branches/main/protection"
+      ],
+      "change": "docs/GITHUB.md records the checks each branch really requires and the recommended additions.",
+      "acceptance_criteria": [
+        "the documented table equals the API reply",
+        "the owner applies or rejects the recommended checks"
+      ],
+      "commits": [],
+      "residual_risk": "Settings are unchanged. Nothing in the repository detects a later drift."
+    },
+    {
+      "id": 3,
+      "title": "HTTP server authentication and remote deployment",
+      "classification": "documented_limitation_and_docs_gap",
+      "severity": "medium",
+      "status": "fixed_offline_verified",
+      "sources": [
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/mcp/server.py",
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/cli.py"
+      ],
+      "behaviour_at_audited_commit": "Bearer authentication, Host, Origin and content-type checks and input confinement were already sound. The server has no TLS, and neither the program nor the documentation said the token travels in clear text.",
+      "existing_mitigations": [
+        "constant-time token comparison as the outermost layer",
+        "a bind beyond loopback without a token exits 11",
+        "body size limits"
+      ],
+      "evidence": [
+        "running server, loopback: no valid token -> 401; foreign Host with a valid token -> 421",
+        "running server, 0.0.0.0: wrong token -> 401"
+      ],
+      "change": "gflow serve warns on a bind beyond loopback; docs/MCP.md explains an SSH tunnel and a TLS proxy.",
+      "acceptance_criteria": [
+        "public bind without a token refused",
+        "public bind with a token warns and never prints the token"
+      ],
+      "commits": [
+        "5a3c2824"
+      ],
+      "residual_risk": "One shared token, no per-client identity, no minimum strength."
+    },
+    {
+      "id": 4,
+      "title": "Credential redaction and diagnostic leakage",
+      "classification": "confirmed_defect",
+      "severity": "medium",
+      "status": "fixed_offline_verified",
+      "sources": [
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/data/redaction.py",
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/observability.py"
+      ],
+      "behaviour_at_audited_commit": "Each call site had to scrub what it logged. The rules missed bare Google OAuth tokens, provider keys, Basic authorization, AWS keys, JWTs and cookie jar entries.",
+      "existing_mitigations": [
+        "incident bundles use an allow list",
+        "unhandled errors are hashed",
+        "frame locals are never rendered",
+        "gflow logs clean"
+      ],
+      "evidence": [
+        "tests/data/test_redaction.py",
+        "tests/test_observability.py"
+      ],
+      "change": "The last step before either log renderer scrubs the whole event and the traceback. The rules cover the missed formats.",
+      "acceptance_criteria": [
+        "no listed credential survives in any field, nested value, bytes or exception, in text and JSON",
+        "Flow ids and paths survive",
+        "the new rules stay linear on 200 kB of near misses"
+      ],
+      "commits": [
+        "e8ce6f54"
+      ],
+      "residual_risk": "A secret in a format no rule knows still passes. Console messages and --json are not covered by the log scrub."
+    },
+    {
+      "id": 5,
+      "title": "Dependency vulnerabilities and supply chain",
+      "classification": "upstream_risk",
+      "severity": "low",
+      "status": "open_upstream",
+      "sources": [
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/pyproject.toml",
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/docker/Dockerfile"
+      ],
+      "behaviour_at_audited_commit": "One known vulnerability: pillow 13.0.0, CVE-2026-137940, with no fixed release. The build backend is unpinned at release time, and the container image installs unlocked transitive dependencies.",
+      "existing_mitigations": [
+        "uv.lock with hashes",
+        "pip-audit and zizmor in CI",
+        "actions pinned by commit",
+        "Dependabot"
+      ],
+      "evidence": [
+        "pip-audit over the locked set, all extras -> 1 vulnerability, no fix version",
+        "zizmor 1.29.0 --min-severity low -> no findings"
+      ],
+      "change": "None.",
+      "acceptance_criteria": [
+        "pillow is upgraded when a fixed release exists",
+        "the owner decides on pinning hatchling and locking the image"
+      ],
+      "commits": [],
+      "residual_risk": "The state of code scanning and secret scanning alerts was not readable (403)."
+    },
+    {
+      "id": 6,
+      "title": "Durable idempotency across repeated paid requests",
+      "classification": "confirmed_gap",
+      "severity": "high",
+      "status": "partly_fixed_offline_verified",
+      "sources": [
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/mcp/tools.py",
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/worker/queue.py"
+      ],
+      "behaviour_at_audited_commit": "Every repeated tool call got a new task id and a new submission, so a client that retried after a lost reply could pay twice.",
+      "existing_mitigations": [
+        "checkpoints that separate failed from indeterminate",
+        "gflow reconcile",
+        "no automatic resubmission after a possible charge"
+      ],
+      "evidence": [
+        "tests/mcp/test_idempotency.py: three racing processes, a process killed after submission, a process killed before the claim"
+      ],
+      "change": "idempotency_key on the image, video, extend and edit tools. The queue row's primary key is derived from it.",
+      "acceptance_criteria": [
+        "one submission per key among processes that share a catalog",
+        "a repeat after a crash never resubmits",
+        "another request under the same key is a 400"
+      ],
+      "commits": [
+        "f83560c3"
+      ],
+      "residual_risk": "The caller has to send a key. The CLI has none yet (issue 2238 stays open). Callers with different GFLOW_CLI_HOME directories are not covered. Flow itself offers no key."
+    },
+    {
+      "id": 7,
+      "title": "Queue backpressure, concurrency and spending controls",
+      "classification": "confirmed_defect_and_documented_limitation",
+      "severity": "medium",
+      "status": "partly_fixed_offline_verified",
+      "sources": [
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/mcp/rate_limit.py",
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/mcp/movie_tools.py"
+      ],
+      "behaviour_at_audited_commit": "gflow_movie_run and the 4k and 8k upscales skipped the rate limit the documentation promised. No cap adds up spending across calls, and wait=false jobs are bounded only by the rate.",
+      "existing_mitigations": [
+        "max_credits per call against Flow's own quote",
+        "one job per profile through the lease",
+        "no-spend mode"
+      ],
+      "evidence": [
+        "tests/mcp/test_rate_limit_envelope.py",
+        "tests/mcp/test_movie_tools.py"
+      ],
+      "change": "Those tools now take a token.",
+      "acceptance_criteria": [
+        "every tool that can spend answers rate_limited when the bucket is empty"
+      ],
+      "commits": [
+        "eeeeef3f"
+      ],
+      "residual_risk": "The bucket is in memory, per process. A cumulative cap needs an owner decision."
+    },
+    {
+      "id": 8,
+      "title": "Cross-platform live verification and capability reporting",
+      "classification": "unverified",
+      "severity": "high",
+      "status": "blocked",
+      "sources": [
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/docs/BROWSER_MODES.md",
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/docs/CAPABILITIES.md"
+      ],
+      "behaviour_at_audited_commit": "v0.124.0 was verified live on Windows 11 with one flow.google.com account. Headless token minting is recorded as unmeasured on macOS and Linux.",
+      "existing_mitigations": [
+        "gflow capabilities reports unknown where nothing was measured",
+        "a nightly canary"
+      ],
+      "evidence": [
+        "issue 559 is titled [RED] gflow nightly canary - 2026-12-28 03:00 UTC",
+        "the scheduled ProfileLease (macos-latest) job on the audited commit was cancelled"
+      ],
+      "change": "None.",
+      "acceptance_criteria": [
+        "the canary is green again or its failure is explained",
+        "one live run per supported platform"
+      ],
+      "commits": [],
+      "residual_risk": "Current behaviour against Flow is unknown for this change set."
+    },
+    {
+      "id": 9,
+      "title": "High-complexity generation and worker methods",
+      "classification": "maintainability_risk",
+      "severity": "low",
+      "status": "already_in_progress",
+      "sources": [
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/services/mentions.py",
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/worker/daemon.py"
+      ],
+      "behaviour_at_audited_commit": "resolve_mentions has cyclomatic complexity 52 and FlowWorker.process_task 38 (radon).",
+      "existing_mitigations": [
+        "a size and complexity ratchet in CI refuses growth"
+      ],
+      "evidence": [
+        "radon cc",
+        "pull request 2328 refactors both"
+      ],
+      "change": "None, to avoid duplicating pull request 2328.",
+      "acceptance_criteria": [
+        "pull request 2328 merges with its tests unchanged"
+      ],
+      "commits": [],
+      "residual_risk": "None beyond maintainability."
+    },
+    {
+      "id": 10,
+      "title": "Queued input integrity and test execution drift",
+      "classification": "confirmed_defect",
+      "severity": "medium",
+      "status": "fixed_offline_verified",
+      "sources": [
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/src/gflow_cli/worker/daemon.py",
+        "https://github.com/ffroliva/gflow-cli/blob/9d98050f85bf83a542c6013fe5ca0cc43456ff62/.github/workflows/ci.yml"
+      ],
+      "behaviour_at_audited_commit": "A local file was checked at the tool call and opened later by the worker, so a swap in between was sent to Flow. Eight e2e files that need no account ran nowhere.",
+      "existing_mitigations": [
+        "path confinement",
+        "catalogued frames already carried a digest"
+      ],
+      "evidence": [
+        "tests/worker/test_queued_input_integrity.py",
+        "tests/scripts/test_hermetic_e2e_list.py"
+      ],
+      "change": "The queue stores a SHA-256 per file and refuses a changed one before any client starts. CI runs the eight files, and a test fails when a new one is left out without a reason.",
+      "acceptance_criteria": [
+        "a replaced, deleted or unreadable file is refused with nothing sent",
+        "every account-free e2e file runs in CI or has a recorded reason"
+      ],
+      "commits": [
+        "33fcd464",
+        "5a3c2824"
+      ],
+      "residual_risk": "A swap after the check, while the job runs, and images named inside a movie manifest are not covered."
+    }
+  ],
+  "tests": {
+    "offline": {
+      "commit": "5a3c2824d2966c7be5a02418cef4373c72dc5733",
+      "passed": 16852,
+      "failed": 0,
+      "skipped": 56,
+      "line_coverage_percent": 95.4,
+      "environment": "Linux container, Python 3.13, 4 workers, proxy variables unset"
+    },
+    "account_free_e2e": {
+      "commit": "5a3c2824d2966c7be5a02418cef4373c72dc5733",
+      "passed": 137,
+      "failed": 2,
+      "skipped": 1,
+      "note": "Both failures are in test_feedback_e2e.py and also occur on the audited commit in this container, whose proxy variables select a headed browser. With them unset the file passes (3 passed). Chromium build 1243 was used in place of the pinned 1260."
+    },
+    "static_gates": "all passed"
+  },
+  "security_scans": {
+    "pip_audit": "1 vulnerability (pillow 13.0.0, CVE-2026-137940), no fixed release",
+    "zizmor": "1.29.0: no findings",
+    "code_scanning_alerts": "not measured: API returned 403",
+    "secret_scanning_alerts": "not measured: API returned 403",
+    "sonarcloud": "runs on the pull request"
+  },
+  "live_verification": {
+    "status": "not_run",
+    "blocker": "No signed-in Flow account in the audit environment, and billable runs were not authorized.",
+    "per_change": [
+      {
+        "change": "release tag verification",
+        "offline": "verified",
+        "live": "not measured: the workflow step first runs at the next release"
+      },
+      {
+        "change": "queued input integrity",
+        "offline": "verified",
+        "live": "not measured"
+      },
+      {
+        "change": "idempotency_key",
+        "offline": "verified",
+        "live": "not measured: one repeated gflow_generate_image call settles it"
+      },
+      {
+        "change": "rate limit coverage",
+        "offline": "verified",
+        "live": "not needed: refused before any Flow request"
+      },
+      {
+        "change": "log scrub",
+        "offline": "verified",
+        "live": "not measured: tests/e2e/test_worker_log_signed_link_e2e.py settles it"
+      },
+      {
+        "change": "serve warning",
+        "offline": "verified",
+        "live": "verified against a running server"
+      }
+    ]
+  },
+  "supported_environments": {
+    "live_verified": [
+      "Windows 11, one flow.google.com account (v0.124.0, by the maintainer)"
+    ],
+    "ci": [
+      "Ubuntu, Python 3.11 to 3.14"
+    ],
+    "unmeasured": [
+      "headless token minting on macOS and Linux",
+      "accounts served labs.google"
+    ]
+  },
+  "owner_actions": [
+    "Add a ruleset for v* tags and required reviewers on the pypi environment",
+    "Align the required checks of develop and main",
+    "Find out why the nightly canary (issue 559) is red before the next release",
+    "Decide on a cumulative spending cap",
+    "Decide whether publishing should wait for CI on the tagged commit"
+  ],
+  "evidence_links": [
+    "https://github.com/ffroliva/gflow-cli/issues/2238",
+    "https://github.com/ffroliva/gflow-cli/issues/559",
+    "https://github.com/ffroliva/gflow-cli/pull/2328",
+    "https://github.com/ffroliva/gflow-cli/rules/25428466",
+    "https://github.com/ffroliva/gflow-cli/compare/9d98050f85bf83a542c6013fe5ca0cc43456ff62...5a3c2824d2966c7be5a02418cef4373c72dc5733"
+  ]
+}

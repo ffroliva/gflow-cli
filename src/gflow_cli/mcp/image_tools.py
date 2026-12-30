@@ -22,6 +22,7 @@ from gflow_cli.mcp.generation_params import BrowserVisibilityParam, checked_prom
 from gflow_cli.mcp.generation_params import adapt_tools as _adapt_tools
 from gflow_cli.mcp.generation_params import bad_param as _bad_param
 from gflow_cli.mcp.generation_params import validate_image_options as _validate_image_options
+from gflow_cli.mcp.idempotency import IdempotencyKeyParam
 from gflow_cli.mcp.out_file import OutFileParam
 from gflow_cli.mcp.server import server
 
@@ -150,6 +151,16 @@ def _collect_collection_target_ids(profile: str, result: dict[str, Any]) -> list
     return []
 
 
+def _apply_moved_paths(result: dict[str, Any], local: dict[str, Any]) -> None:
+    result["collection"]["local_files"] = local
+    moved = {Path(m["from"]).resolve(): m["to"] for m in local["moved"]}
+    for key, value in result.items():
+        if key == "files":
+            result[key] = [moved.get(Path(f).resolve(), f) for f in value]
+        elif isinstance(value, str) and key != "status" and value:
+            result[key] = moved.get(Path(value).resolve(), value)
+
+
 async def _maybe_move_to_collection(
     result: dict[str, Any],
     *,
@@ -161,6 +172,14 @@ async def _maybe_move_to_collection(
 ) -> None:
     """Move completed image(s) into ``collection`` without hiding generated files on failure."""
     if not (collection and collection.strip() and wait and result.get("status") == "completed"):
+        return
+    if result.get("idempotent_replay"):
+        # The queue records generation, not the subsequent Flow move and local file adoption.
+        if "collection" not in result and "collection_move_error" not in result:
+            result["collection_move_error"] = (
+                "The original collection move outcome is unknown. Replay skipped the move. "
+                "Check the collection before moving the images."
+            )
         return
     move_project = result.get("flow_project_id") or project
     target_ids = _collect_collection_target_ids(profile, result)
@@ -192,13 +211,7 @@ async def _maybe_move_to_collection(
         optional = ("listing_pending", "missing_ids")
         result["collection"] |= {k: move_res[k] for k in optional if move_res.get(k)}
         if local := move_res.get("local_files"):
-            result["collection"]["local_files"] = local
-            moved = {Path(m["from"]).resolve(): m["to"] for m in local["moved"]}
-            for key, value in result.items():
-                if key == "files":
-                    result[key] = [moved.get(Path(f).resolve(), f) for f in value]
-                elif isinstance(value, str) and key != "status" and value:
-                    result[key] = moved.get(Path(value).resolve(), value)
+            _apply_moved_paths(result, local)
         saved = len(result.get("files") or [])
         if len(target_ids) < saved:
             result["collection_move_error"] = (
@@ -254,7 +267,8 @@ async def _maybe_move_to_collection(
         "under another title adds project_title_unconfirmed. "
         "Pass optional collection (collection UUID or slash path like 'World/Locs/Area/Assets') "
         "to automatically move generated image(s) into that Flow folder (creating missing path "
-        "segments if needed, 0 credits; requires wait=True)."
+        "segments if needed, 0 credits; requires wait=True). An idempotent replay never repeats "
+        "the move and reports an unknown move outcome in collection_move_error."
     ),
 )
 @common._guarded
@@ -279,6 +293,7 @@ async def gflow_generate_image(
     out_file: OutFileParam = None,
     wait: _WaitParam = True,
     browser_visibility: BrowserVisibilityParam = None,
+    idempotency_key: IdempotencyKeyParam = None,
 ) -> dict[str, Any]:
     """Generate an image via Google Flow's Imagen.
 
@@ -397,6 +412,7 @@ async def gflow_generate_image(
             browser_visibility=browser_visibility,
             output_file=output,
             wait=wait,
+            idempotency_key=idempotency_key,
             rate_limited=_rate_limited,
         )
 
@@ -465,12 +481,15 @@ async def gflow_generate_image(
     if tool_specs:
         payload["tool_specs"] = list(tool_specs)
         payload["prompt_files"] = checked_prompt_files(prompt, tool_specs)[0]
+    if collection:  # applied below, after the job; recorded so an idempotency_key covers it
+        payload["collection"] = collection
 
     result = await common._run_generation_task(
         profile=resolved_profile,
         task_type=task_type,
         payload=payload,
         wait=wait,
+        idempotency_key=idempotency_key,
     )
 
     await _maybe_move_to_collection(

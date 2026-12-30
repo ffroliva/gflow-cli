@@ -146,7 +146,7 @@ python -m pip install --pre gflow-cli
    git add pyproject.toml .codex-plugin/plugin.json plugins/gflow/.claude-plugin/plugin.json src/gflow_cli/__init__.py uv.lock CHANGELOG.md tests docs
    git commit -m "chore(release): vX.Y.Z"
    ```
-9. Tag and push. **Must be a signed annotated tag** (`-s`) — `.github/workflows/release.yml` rejects unsigned or lightweight tags. Requires a GPG or SSH signing key registered with your GitHub account.
+9. Tag and push. **Must be a signed annotated tag** (`-s`) — `.github/workflows/release.yml` refuses a tag that no key in [`.github/allowed_signers`](.github/allowed_signers) signed. It reads that list from `develop`. SSH keys only; add yours by pull request before the release.
    ```bash
    git tag -s vX.Y.Z -m "vX.Y.Z"
    git push origin main

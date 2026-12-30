@@ -1168,7 +1168,7 @@ async def test_omni12_start_only_15s_reaches_generation(
     seen: dict[str, Any] = {}
 
     async def fake_run(
-        *, profile: str, task_type: str, payload: dict[str, Any], wait: bool
+        *, profile: str, task_type: str, payload: dict[str, Any], wait: bool, **_: Any
     ) -> dict[str, Any]:
         seen["task_type"], seen["payload"] = task_type, payload
         return {"status": "queued", "task_id": "t"}

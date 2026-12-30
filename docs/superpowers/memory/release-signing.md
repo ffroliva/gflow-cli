@@ -1,9 +1,12 @@
 ---
 name: release-signing
-description: "gflow-cli release tags are signed with SSH (not GPG). Local git is configured globally; CI verifies via grep for `BEGIN SSH SIGNATURE`."
+description: "CI verifies SSH-signed release tags against the trusted signer list on develop."
 ---
 
-Release tags MUST be signed annotated tags or CI rejects them (PR #30, `.github/workflows/release.yml` step "Verify tag is signed" greps the tag object for `BEGIN (PGP|SSH) SIGNATURE`).
+Release tags must be annotated and signed with SSH. The release workflow runs
+`scripts/ci/verify_release_tag.py` with `--signers-ref refs/remotes/origin/develop`.
+The verifier reads `.github/allowed_signers` from that branch so a release tag
+cannot supply its own list of trusted keys.
 
 The local maintainer environment is configured for SSH signing as of 2026-05-20:
 
@@ -14,9 +17,10 @@ git config --global tag.gpgsign true
 git config --global commit.gpgsign false   # only sign tags, not every commit
 ```
 
-The SSH public key at `~/.ssh/id_rsa.pub` (whatever name it carries in GitHub) must additionally be registered as a *Signing Key* (not just an Auth key) at https://github.com/settings/keys for the GitHub UI to render the "Verified" badge. The CI gate does not depend on this — only the local signature header matters.
+Register the SSH public key as a *Signing Key* at https://github.com/settings/keys for GitHub to display the "Verified" badge. CI checks the signature independently.
 
-**Local `git tag -v` verification (added 2026-05-29, v0.10.0):** signing a tag with `-s` succeeds, but `git tag -v vX.Y.Z` fails with `gpg.ssh.allowedSignersFile needs to be configured` until you create an allowed-signers file. This is a *verification-only* gap — the tag is still validly signed and CI still passes (CI only greps for the header). To make local verify work:
+**Local verification.** Signing with `-s` can succeed even if `git tag -v vX.Y.Z` reports
+`gpg.ssh.allowedSignersFile needs to be configured`. Configure the local file as follows.
 
 ```bash
 # one line: <principals> <keytype> <keydata>  (principals = your signer email(s))

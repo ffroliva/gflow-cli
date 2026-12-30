@@ -21,7 +21,7 @@
   "tools": [
     {
       "name": "gflow_generate_image",
-      "description": "Generate an image using Google Flow's image models or the configured Gemini API key; provider='gemini' bills the configured Gemini API key per call and refuses Flow-only parameters. With provider='gemini': nano2, nano2-lite, nano-pro or nano3; a media id of an earlier Gemini image edits it; the result has route 'api' and provider 'gemini'; after a partial run status is 'failed' and error.files lists the saved images, so do not request them again. The account, UUID and browser rules below are Flow's. Produces 1-4 images from a text prompt. out_file must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, nano3 (Nano Banana 3); nano-pro only with provider='gemini'. Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). Prompt @AssetName mentions tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. Same-project catalogued UUIDs attach in place (#995). At count 1, nano3 sends text alone or one or two distinct captioned images from this project over direct HTTP at all five classic aspects. Foreign or uncatalogued UUIDs require direct HTTP (#933). With nano3 use one image at 9:16 or 2 to 5 distinct captioned images at 3:4, count 1. With nano2-lite use one at 9:16, count 1. With nano2 use one at a classic aspect, count 1-4, or 2-4 distinct captioned images at 9:16, count 1. Uncaptioned references go alone over direct HTTP (#1906, #1922). Omit thinking_level and resolution for direct requests. Resolution (1k/2k, nano3 only) requires the UI (#1985). An unknown id is exit 32. Unsupported UUID combinations and character IDs without names fail before submit. An agent-only composer (#799) supports text-to-image only. Direct HTTP uses a browser to mint the reCAPTCHA token. Local nano3 files launch headed under auto and may go direct after upload. The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds model_retiring (with retires_on), and a new project Flow saved under another title adds project_title_unconfirmed. Pass optional collection (collection UUID or slash path like 'World/Locs/Area/Assets') to automatically move generated image(s) into that Flow folder (creating missing path segments if needed, 0 credits; requires wait=True).",
+      "description": "Generate an image using Google Flow's image models or the configured Gemini API key; provider='gemini' bills the configured Gemini API key per call and refuses Flow-only parameters. With provider='gemini': nano2, nano2-lite, nano-pro or nano3; a media id of an earlier Gemini image edits it; the result has route 'api' and provider 'gemini'; after a partial run status is 'failed' and error.files lists the saved images, so do not request them again. The account, UUID and browser rules below are Flow's. Produces 1-4 images from a text prompt. out_file must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1'), nano2-lite, nano3 (Nano Banana 3); nano-pro only with provider='gemini'. Aspects: 1:1, 9:16, 16:9, 4:3, 3:4, plus 9 flow.google.com dropdown ratios (8:1, 4:1, 21:9, 3:2, 5:4, 1:8, 1:4, 2:3, 4:5; UI-routed). Prompt @AssetName mentions tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. Same-project catalogued UUIDs attach in place (#995). At count 1, nano3 sends text alone or one or two distinct captioned images from this project over direct HTTP at all five classic aspects. Foreign or uncatalogued UUIDs require direct HTTP (#933). With nano3 use one image at 9:16 or 2 to 5 distinct captioned images at 3:4, count 1. With nano2-lite use one at 9:16, count 1. With nano2 use one at a classic aspect, count 1-4, or 2-4 distinct captioned images at 9:16, count 1. Uncaptioned references go alone over direct HTTP (#1906, #1922). Omit thinking_level and resolution for direct requests. Resolution (1k/2k, nano3 only) requires the UI (#1985). An unknown id is exit 32. Unsupported UUID combinations and character IDs without names fail before submit. An agent-only composer (#799) supports text-to-image only. Direct HTTP uses a browser to mint the reCAPTCHA token. Local nano3 files launch headed under auto and may go direct after upload. The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, a model Flow is retiring adds model_retiring (with retires_on), and a new project Flow saved under another title adds project_title_unconfirmed. Pass optional collection (collection UUID or slash path like 'World/Locs/Area/Assets') to automatically move generated image(s) into that Flow folder (creating missing path segments if needed, 0 credits; requires wait=True). An idempotent replay never repeats the move and reports an unknown move outcome in collection_move_error.",
       "inputSchema": {
         "properties": {
           "prompt": {
@@ -212,7 +212,7 @@
           },
           "wait": {
             "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "description": "true (default) runs a new generation inside this call and returns the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false returns {status: 'pending', task_id} for a new job and runs it in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. Closing the server stops the background work it is running.",
             "title": "Wait",
             "type": "boolean"
           },
@@ -239,6 +239,18 @@
               }
             ],
             "default": null
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Choose a unique key for each intended generation. After a lost reply, repeat the call with the same key and arguments to recover the recorded outcome, including a failure, with idempotent_replay true and no second submission. If another process is running the job, even wait=true can return pending with the same task_id. If recovery stops before a server claims the job, repeat with the same key because polling alone cannot restart it. A different request with that key returns 400. Check charged and next_action before using a new key after a failure."
           }
         },
         "required": [
@@ -465,7 +477,7 @@
           },
           "wait": {
             "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "description": "true (default) runs a new generation inside this call and returns the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false returns {status: 'pending', task_id} for a new job and runs it in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. Closing the server stops the background work it is running.",
             "title": "Wait",
             "type": "boolean"
           },
@@ -481,6 +493,18 @@
             "default": null,
             "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
             "title": "Browser Visibility"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Choose a unique key for each intended generation. After a lost reply, repeat the call with the same key and arguments to recover the recorded outcome, including a failure, with idempotent_replay true and no second submission. If another process is running the job, even wait=true can return pending with the same task_id. If recovery stops before a server claims the job, repeat with the same key because polling alone cannot restart it. A different request with that key returns 400. Check charged and next_action before using a new key after a failure."
           }
         },
         "required": [
@@ -601,7 +625,7 @@
           },
           "wait": {
             "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "description": "true (default) runs a new generation inside this call and returns the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false returns {status: 'pending', task_id} for a new job and runs it in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. Closing the server stops the background work it is running.",
             "title": "Wait",
             "type": "boolean"
           },
@@ -617,6 +641,18 @@
             "default": null,
             "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
             "title": "Browser Visibility"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Choose a unique key for each intended generation. After a lost reply, repeat the call with the same key and arguments to recover the recorded outcome, including a failure, with idempotent_replay true and no second submission. If another process is running the job, even wait=true can return pending with the same task_id. If recovery stops before a server claims the job, repeat with the same key because polling alone cannot restart it. A different request with that key returns 400. Check charged and next_action before using a new key after a failure."
           }
         },
         "required": [
@@ -765,9 +801,21 @@
           },
           "wait": {
             "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "description": "true (default) runs a new generation inside this call and returns the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false returns {status: 'pending', task_id} for a new job and runs it in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. Closing the server stops the background work it is running.",
             "title": "Wait",
             "type": "boolean"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Choose a unique key for each intended generation. After a lost reply, repeat the call with the same key and arguments to recover the recorded outcome, including a failure, with idempotent_replay true and no second submission. If another process is running the job, even wait=true can return pending with the same task_id. If recovery stops before a server claims the job, repeat with the same key because polling alone cannot restart it. A different request with that key returns 400. Check charged and next_action before using a new key after a failure."
           }
         },
         "required": [
@@ -2256,7 +2304,7 @@
           },
           "wait": {
             "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "description": "true (default) runs a new generation inside this call and returns the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false returns {status: 'pending', task_id} for a new job and runs it in the background of this server process. A client that declares the SEP-2663 Tasks extension polls tasks/get by that id (others get error -32021); on protocol 2026-07-28 its reply is a task instead, {resultType: 'task', taskId}. While it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. Closing the server stops the background work it is running.",
             "title": "Wait",
             "type": "boolean"
           },

@@ -152,8 +152,11 @@ _FIXED: dict[str, Entry] = {
         "gflow cannot cancel a generation Flow has accepted; it runs and may still be charged.",
     ),
     "idempotent_submit": (
-        "no",
-        "A retried submit is a new generation and may be charged again.",
+        "partial",
+        "The MCP image, video, extend and edit tools take an idempotency_key: a repeated call "
+        "with it returns the recorded outcome and submits nothing, among callers that share one "
+        "GFLOW_CLI_HOME (#2238). Without a key, on the CLI, and for movies and layers, a retried "
+        "submit is a new generation and may be charged again.",
     ),
     "reconcile": (
         "partial",

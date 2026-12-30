@@ -86,6 +86,7 @@ from gflow_cli.storage import (
 )
 from gflow_cli.tools.runtime import prompt_files
 from gflow_cli.worker import codec
+from gflow_cli.worker.input_integrity import refuse_changed_inputs
 from gflow_cli.worker.queue import (
     QueueRepository,
     QueueTask,
@@ -201,6 +202,12 @@ def _check_tool_specs(task: QueueTask) -> None:
             )
         except click.UsageError:
             raise QueuedToolSpecError from None  # the usage message quotes the names
+
+
+async def _check_queued_inputs(task: QueueTask) -> None:
+    """Refuse a stale tool spec or a replaced local file before any client or project."""
+    _check_tool_specs(task)
+    await asyncio.to_thread(refuse_changed_inputs, task.payload)
 
 
 def error_payload_for(exc: Exception) -> dict[str, Any]:
@@ -1002,7 +1009,7 @@ class FlowWorker:
         """
         state = _init_task_state(self, task)
         try:
-            _check_tool_specs(task)
+            await _check_queued_inputs(task)
             if task.task_type in ("t2i", "i2i"):
                 await _run_image_task(self, task, state)
             elif task.task_type in ("t2v", "i2v", "r2v"):
