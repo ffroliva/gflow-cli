@@ -587,7 +587,7 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 4. Follow the job's event stream (`GET /__api/messages/{job_id}/stream`) for the operation id and the `clip_id`.
 5. Poll `GET /__api/audio-create-song-status/{operation_id}`, then `POST /__api/clips` until the clip has an `audio_url`.
 6. Download the audio from its public address, trim or loop it to the plan's `seconds`, and save it.
-7. Re-read the balance until the song's debit shows (measured: 12 to 17 seconds after step 4 returns the song's ids; gflow stops after about 30 and then states no cost). The file is already saved, so a run stopped during this wait keeps the song.
+7. Re-read the balance until the song's debit shows (measured on six songs: 6 to 17 seconds after step 4 returns the song's ids; gflow stops after about 30 and then states no cost, which happened for one of 13 songs that Flow Music delivered and had not debited minutes later). The file is already saved, so a run stopped during this wait keeps the song.
 
 **Decisions.**
 

@@ -66,7 +66,11 @@ def _assert_delivered(root: Path, report: dict[str, Any]) -> None:
     assert sound["status"] == "made", report
     assert sound["source"] == "flow-music"
     assert sound["public_url"] and sound["public_url"].startswith("https://")
-    assert sound["cost"] == {"amount": 5, "unit": "credits"}
+    if sound["cost"] is None:  # measured 2026-12-31: one of 13 songs was never debited
+        assert report["spent_is_lower_bound"] is True and report["spent"] == 0
+    else:
+        assert sound["cost"] == {"amount": 5, "unit": "credits"}
+        assert report["spent_is_lower_bound"] is False and report["spent"] == 5
     delivered = _probe(root / "sounds" / "calm-cue.mp3")
     assert delivered["format_name"] == "mp3"
     assert abs(float(delivered["duration"]) - 15.0) <= 0.25

@@ -12,7 +12,8 @@ Measured for Lyria 4 (#2376, 2026-12-31, scripts/dev/spike_flow_music_lyria4.py)
   conversation: ``lyria__write_song_plan`` (free; Flow Music rewrites the prompt into a plan),
   then ``lyria__generate_song``. ``audio__create_song`` accepts any ``selected_model``, even one
   that does not exist, so that field alone does not choose the model.
-- The same 60 tokens are debited, but 12 to 17 seconds after the song's result arrives.
+- The same 60 tokens are debited, but 6 to 17 seconds after the song's result arrives (six songs
+  timed). One of 13 songs was delivered and not debited minutes later: its cost stays unknown.
 - Flow Music treats the length as a hint (0:01 gave 15 s, 3:00 gave 174 s); delivered
   clips are trimmed or looped to ``sound.seconds`` and encoded as MP3, recording both
   ``requested_seconds`` and ``delivered_seconds``.

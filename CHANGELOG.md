@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Lyria 4, its current default: a free song plan, then the song. Flow Music expands the prompt into that
   plan, so the model no longer gets the prompt word for word. A song still costs 5 Flow Music credits.
   Flow Music debits it late, so gflow saves the file and then re-reads the balance for up to about
-  30 seconds to report the cost.
+  30 seconds to report the cost; a debit that never shows is reported as an unknown cost.
 - **The weekly telemetry report names where exits 11 and 23 come from.** Both codes cover hundreds of
   raise sites, so their totals could not show which cause was failing. A run that ends with one of them
   now adds a code-only fingerprint (exception class and gflow-cli function names) to the existing
