@@ -4,7 +4,7 @@ import logging as _logging
 
 import structlog as _structlog
 
-__version__ = "0.125.0"
+__version__ = "0.126.0"
 
 # A deliberate exception to the structlog-only rule: this configures third-party loggers,
 # it does not log. httpx logs every request at INFO as "HTTP Request: <METHOD> <full URL>".

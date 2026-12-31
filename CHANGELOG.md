@@ -7,21 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.126.0] — 2026-12-31
+
 ### Changed
 
 - **Flow Music songs are made with Lyria 4 (#2376).** `gflow audio generate` and the MCP tool
   `gflow_generate_audio` asked for Lyria 3.5. They now make the two calls the Flow Music site makes for
   Lyria 4, its current default: a free song plan, then the song. Flow Music expands the prompt into that
-  plan, so the model no longer gets the prompt word for word. A song still costs 5 Flow Music credits.
+  plan, so the model does not get the prompt word for word. A song still costs 5 Flow Music credits.
   Flow Music debits it late, so gflow saves the file and then re-reads the balance for up to about
   30 seconds to report the cost; a debit that never shows, or a balance that moved by anything but one
   song's price, is reported as an unknown cost. Lyria 4 usually returns longer songs about 2 to 3 %
-  short, so gflow asks for 5 % more, rounded up to a whole second, and trims; it makes no song longer
-  than about 5 minutes. A longer request, or a song that still comes back short, is looped. When a
-  song or its plan fails, the error in Flow Music's event stream is quoted.
-- **The weekly telemetry report names where exits 11 and 23 come from.** Both codes cover hundreds of
+  short (one 5:15 request came back a third short), so gflow asks for 5 % more, rounded up to a
+  whole second, and trims; it makes no song longer than about 5 minutes. A longer request, or a song
+  that still comes back short, is looped. When Flow Music's event stream ends without a plan or a song,
+  the error message in the stream is quoted, with secrets removed and shortened.
+- **The weekly telemetry report names where exits 11 and 23 come from (#2378).** Both codes cover hundreds of
   raise sites, so their totals could not show which cause was failing. A run that ends with one of them
-  now adds a code-only fingerprint (exception class and gflow-cli function names) to the existing
+  now adds a code-only fingerprint (exception classes, gflow-cli functions and,
+  where relevant, a third-party package name) to the existing
   `crashes` field, from the CLI and the MCP tools. No error text, path or value is sent; `gflow telemetry
   show` prints it. Queued jobs, multi-prompt batches, and some start-up, `--json` and MCP failures are
   not covered yet.
@@ -9956,7 +9960,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.125.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.126.0...HEAD
+[0.126.0]: https://github.com/ffroliva/gflow-cli/compare/v0.125.0...v0.126.0
 [0.125.0]: https://github.com/ffroliva/gflow-cli/compare/v0.124.0...v0.125.0
 [0.124.0]: https://github.com/ffroliva/gflow-cli/compare/v0.123.0...v0.124.0
 [0.123.0]: https://github.com/ffroliva/gflow-cli/compare/v0.122.0...v0.123.0
