@@ -511,8 +511,7 @@ def _generate(
         attempt = {"job": job, "charged": exc.charged, "cost": None, "error": error}
         return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
     provenance = replace(made.provenance, estimated_cost=expected)
-    if made.settle_cost is None:
-        _count_charge(report, sound, provenance.cost)  # first, so a failed write reports charged
+    _count_charge(report, sound, provenance.cost)  # first, so a failed write reports charged
     paid = {**provenance.payload(), "sha256": hashlib.sha256(made.audio_bytes).hexdigest()}
     try:
         _publish(
@@ -522,14 +521,13 @@ def _generate(
             free=is_free_source(provenance.source),
         )
     except _NotPublishedError as exc:
-        if made.settle_cost is not None:
-            _count_charge(report, sound, None)
         report.halted = exc.error
         attempt = {**paid, "part": exc.kept}
         error = f"{exc.error.title}: {exc.error.detail}"
         return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
     if made.settle_cost is not None:  # the file is saved, so a run stopped here keeps it
         provenance = replace(provenance, cost=made.settle_cost())
+        report.unknown.remove(sound.id)
         _count_charge(report, sound, provenance.cost)
     if max_credits is not None and report.spent > max_credits:
         halted = CreditCapExceededError(

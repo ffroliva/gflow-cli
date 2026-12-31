@@ -196,6 +196,7 @@ def test_a_song_flow_music_never_debits_states_no_cost(
 ) -> None:
     monkeypatch.setattr(flow_music, "fit_audio_to_mp3", lambda _raw, seconds: (b"mp3", seconds))
     naps: list[float] = []
+    monkeypatch.setattr(flow_music.time, "monotonic", lambda: 1000.0 + sum(naps))
     gen = FlowMusicSoundGenerator(
         profile_dir=profile_with_music,
         allow_public_clips=True,
@@ -205,7 +206,7 @@ def test_a_song_flow_music_never_debits_states_no_cost(
     made = gen.generate(Sound("cue", "calm felt piano", 2.0, source="flow-music"))
     assert made.settle_cost is not None
     assert made.settle_cost() is None
-    assert 30 <= sum(naps) <= 60  # the debit was measured up to 17 s late
+    assert 30 <= sum(naps) <= 40  # the debit was measured up to 17 s late
 
 
 @pytest.mark.parametrize("failure", [429, 503, "timeout", "no plan", "no conversation"])
@@ -291,6 +292,47 @@ def test_a_paid_song_is_on_disk_before_the_wait_for_its_debit(
     [again] = generate_sounds(plan, generator=gen).outcomes  # sends nothing: the file is kept
     assert again.status == "kept"
     assert again.provenance is not None and again.provenance.public_url == _PUBLIC_URL
+
+
+def test_a_paid_song_whose_manifest_cannot_be_written_is_reported_charged(
+    profile_with_music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(flow_music, "fit_audio_to_mp3", lambda _raw, seconds: (b"mp3", seconds))
+
+    write = sound_generation._write_atomically
+    calls: list[str] = []
+
+    def disk_full_once(path: Path, data: bytes, *, charged: Any) -> None:
+        calls.append(charged)
+        if len(calls) == 1:  # recording the paid file, before its rename
+            raise ConfigurationError("disk full", charged=charged, remediation_hint="Free space.")
+        write(path, data, charged=charged)
+
+    monkeypatch.setattr(sound_generation, "_write_atomically", disk_full_once)
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=_failing_at("nowhere", 200),
+        sleep=lambda _s: None,
+    )
+    report = generate_sounds(_music_plan(tmp_path), generator=gen)
+    assert report.halted is not None and report.halted.charged == "yes"
+    assert report.unknown == ["cue"]
+
+
+def test_a_late_debit_replaces_the_unknown_charge(
+    profile_with_music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(flow_music, "fit_audio_to_mp3", lambda _raw, seconds: (b"mp3", seconds))
+    monkeypatch.setattr(FlowMusicSoundGenerator, "_settled_cost", lambda *_a: Cost(5, "credits"))
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=_failing_at("nowhere", 200),
+    )
+    report = generate_sounds(_music_plan(tmp_path), generator=gen, max_credits=5).payload()
+    assert (report["spent"], report["spent_is_lower_bound"]) == (5, False)
+    assert report["sounds"][0]["cost"] == {"amount": 5, "unit": "credits"}
 
 
 def test_the_wait_for_a_debit_ends_on_time_when_balance_reads_are_slow(

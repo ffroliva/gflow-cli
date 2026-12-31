@@ -710,11 +710,11 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
   sound's expected cost (ElevenLabs: 10 per second; Flow Music: 5 per song, whatever its length) to
   what it has spent, and refuses a request whose estimate would exceed the cap (exit 45). The spent
   figure comes from ElevenLabs' `character-cost` reply header, or from the Flow Music balance read
-  before and after the song. Flow Music debits a song late (measured: 12 to 17 seconds after its reply to the
-  song request), so gflow saves the file and then re-reads the balance for up to about 30 seconds. That
-  difference includes anything else the account spends on Flow Music in between, so `spent` can be higher
-  than the run's own charge. The estimate does not bound the charge: if a reply charges more than its
-  estimate, the run can pass the cap by the difference; it then
+  before and after the song. Flow Music debits a song late (measured: 12 to 17 seconds after the song's
+  result arrives), so gflow saves the file and then re-reads the balance for up to about 30 seconds.
+  That difference includes anything else the account spends on Flow Music in between, so `spent` can be
+  higher than the run's own charge. The estimate does not bound the charge: if a reply charges more than
+  its estimate, the run can pass the cap by the difference; it then
   stops after that sound, also with exit 45. A reply that states no charge leaves the sound's
   `cost` `null` (its `estimated_cost` is still recorded) and the file is kept; `spent` then
   counts stated charges only and is a lower bound (`spent_is_lower_bound: true`, "at least" in
@@ -730,8 +730,9 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
 - **One run per output folder.** A run holds a lock in the output folder; a second run on the
   same folder fails at once with exit 11 and names the holder. A dry run takes no lock. The MCP twin also passes the
   generation rate limit the other billed tools use (a dry run does not).
-- **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no
-  further request (a Flow Music sound still at its free song plan is not bought), marks the remaining sounds `skipped` and writes the manifest.
+- **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no further
+  request (a Flow Music sound still at its free song plan is not bought), marks the remaining sounds
+  `skipped` and writes the manifest.
 - **Paid attempts are recorded.** A sound is written to `<id>.<attempt>.mp3.part`, a name
   unique to that paid attempt, then renamed to `<id>.mp3`, so no run overwrites an earlier
   attempt's `.part` file (`--force` does replace `<id>.mp3`). If the rename fails (for example a media player holds the file), the run

@@ -12,7 +12,7 @@ Measured for Lyria 4 (#2376, 2026-12-31, scripts/dev/spike_flow_music_lyria4.py)
   conversation: ``lyria__write_song_plan`` (free; Flow Music rewrites the prompt into a plan),
   then ``lyria__generate_song``. ``audio__create_song`` accepts any ``selected_model``, even one
   that does not exist, so that field alone does not choose the model.
-- The same 60 tokens are debited, but 12 to 17 seconds after the song call's reply.
+- The same 60 tokens are debited, but 12 to 17 seconds after the song's result arrives.
 - Flow Music treats the length as a hint (0:01 gave 15 s, 3:00 gave 174 s); delivered
   clips are trimmed or looped to ``sound.seconds`` and encoded as MP3, recording both
   ``requested_seconds`` and ``delivered_seconds``.
@@ -230,16 +230,13 @@ class FlowMusicSoundGenerator:
         if tokens_before is None:
             return None
         deadline = time.monotonic() + _DEBIT_WAIT_S
-        reads = 1 + math.ceil(_DEBIT_WAIT_S / self.poll_interval_s)
         with _api_client(session, self.transport) as client:
             client.timeout = httpx.Timeout(_DEBIT_READ_TIMEOUT_S)
-            for attempt in range(reads):
-                if attempt:
-                    self.sleep(self.poll_interval_s)
+            while True:
                 cost = _compute_cost(tokens_before, _read_tokens_best_effort(client))
                 if cost is not None or time.monotonic() >= deadline:
                     return cost
-        return None
+                self.sleep(self.poll_interval_s)
 
     def _submit_tool_call(
         self, client: httpx.Client, body: dict[str, Any], *, charged: Charged
