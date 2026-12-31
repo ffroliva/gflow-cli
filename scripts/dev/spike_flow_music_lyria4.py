@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import sys
 import time
-import uuid
 from pathlib import Path
 from typing import Any
 
@@ -21,22 +20,7 @@ from gflow_cli.services.sound_generators import flow_music as fm
 
 
 def call(client: Any, tool: str, args: dict[str, Any], conversation: str | None) -> tuple[Any, str]:
-    body: dict[str, Any] = {
-        "part": {
-            "tool_name": tool,
-            "args": args,
-            "part_kind": "tool-call",
-            "tool_call_id": str(uuid.uuid4()),
-        },
-        "client_context": {
-            "song_queue": [],
-            "selected_model": "Lyria 4",
-            "lyrics_id_map": {},
-            "ghostwriter_version": "standard",
-            "onboarding_variant": None,
-            "client_platform": "web",
-        },
-    }
+    body = fm._tool_call_body(tool, args)
     if conversation:
         body["conversation_id"] = conversation
     start = time.monotonic()
@@ -83,7 +67,7 @@ def main() -> None:
             None,
         )
         planned = fm._read_tokens_best_effort(client)
-        print("tokens: plan", (before or 0) - (planned or 0))
+        print("tokens: before the plan", before, "after it", planned)
         song, _ = call(
             client,
             "lyria__generate_song",
@@ -96,12 +80,15 @@ def main() -> None:
             generator._wait_for_operation(client, song["operation_id"])
         audio = generator._wait_for_clip_url(client, song["clip_id"])
         print(f"clip ready after {time.monotonic() - start:.1f}s", audio)
-        for _ in range(12):  # the debit can land after the clip
-            spent = (planned or 0) - (fm._read_tokens_best_effort(client) or 0)
-            print(f"tokens: song {spent} at {time.monotonic() - start:.1f}s after the reply")
-            if spent:
+        for _ in range(30):  # the debit can land after the clip
+            after = fm._read_tokens_best_effort(client)
+            if after is not None and planned is not None and after < planned:
+                waited = time.monotonic() - start
+                print(f"tokens: song {planned - after} at {waited:.1f}s after the reply")
                 break
             time.sleep(1)
+        else:
+            print("tokens: no debit seen")
         clips = client.post(
             f"{FLOW_MUSIC_SITE}/__api/clips", json={"clip_ids": [song["clip_id"]]}
         ).json()["clips"]

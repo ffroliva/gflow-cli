@@ -586,7 +586,8 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 3. Submit `lyria__generate_song` with that id in the same conversation, which returns a `job_id`.
 4. Follow the job's event stream (`GET /__api/messages/{job_id}/stream`) for the operation id and the `clip_id`.
 5. Poll `GET /__api/audio-create-song-status/{operation_id}`, then `POST /__api/clips` until the clip has an `audio_url`.
-6. Download the audio from its public address, trim or loop it to the plan's `seconds`, and re-read the balance until the song's debit shows (measured: 12 to 17 seconds after delivery; gflow stops after 30 and then states no cost).
+6. Download the audio from its public address, trim or loop it to the plan's `seconds`, and save it.
+7. Re-read the balance until the song's debit shows (measured: 12 to 17 seconds after the reply to step 3; gflow stops after about 30 and then states no cost). The file is already saved, so a run stopped during this wait keeps the song.
 
 **Decisions.**
 
@@ -596,7 +597,7 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 - **A submit is never repeated automatically.** Once a job may have been accepted, every failure says that a second run can be charged again. It names the job when the reply carried a `job_id`; a submit whose reply was lost has none to name.
 - **Length is fitted locally.** The service treats the requested length as a hint: with Lyria 4 a 1-second request returned 15 seconds, and a 3-minute request 174 seconds. Only the fitted MP3 is saved. The complete song stays at the `public_url` in `manifest.json`; how long Flow Music keeps it there has not been measured. `--force` replaces the sound's record, including that URL.
 
-Measurements: [generation wire](superpowers/spikes/2026-12-06-flow-music-generation-wire.md), [direct call and cost](superpowers/spikes/2026-12-06-flow-music-open-questions.md), [sign-in](superpowers/spikes/2026-12-06-flow-music-signin-and-direct-reads.md). Command reference: [USAGE § `gflow audio generate`](USAGE.md#gflow-audio-generate).
+Measurements, made with the older `audio__create_song` call (its request body no longer applies; sign-in, balance and polling do): [generation wire](superpowers/spikes/2026-12-06-flow-music-generation-wire.md), [direct call and cost](superpowers/spikes/2026-12-06-flow-music-open-questions.md), [sign-in](superpowers/spikes/2026-12-06-flow-music-signin-and-direct-reads.md). Command reference: [USAGE § `gflow audio generate`](USAGE.md#gflow-audio-generate).
 
 ## Flow reads per command, and the read caches
 
