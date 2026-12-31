@@ -13,11 +13,11 @@ Measured for Lyria 4 (#2376, 2026-12-31, scripts/dev/spike_flow_music_lyria4.py)
   then ``lyria__generate_song``. ``audio__create_song`` accepts any ``selected_model``, even one
   that does not exist, so that field alone does not choose the model.
 - The same 60 tokens are debited, but 6 to 17 seconds after the song's result arrives (six songs
-  timed). Two of 25 songs were delivered and not debited minutes later: the cost stays unknown.
+  timed). Two of 37 songs were delivered and not debited minutes later: the cost stays unknown.
 - A failed tool call ends its stream with ``event: error`` and one generic message.
-- Flow Music treats the length as a hint (0:01 gave 15 s, 1:00 gave 59 s, 3:00 gave 174 s),
-  so the plan asks for 5 % more; delivered
-  clips are trimmed or looped to ``sound.seconds`` and encoded as MP3, recording both
+- Flow Music treats the length as a hint: 0:01 gave 15 s, 1:00 gave 59 s, 3:00 gave 174 s. The
+  plan therefore asks for 5 % more. Songs end at about 307 s, also for 10:30. Delivered clips are
+  trimmed or looped to ``sound.seconds`` and encoded as MP3, recording both
   ``requested_seconds`` and ``delivered_seconds``.
 - Clips are served from an unlisted public bucket URL by default, so ``allow_public_clips``
   (CLI ``--allow-public-clips`` / MCP ``allow_public_clips=true``) is required pre-submit.
@@ -56,6 +56,7 @@ from gflow_cli.errors import (
     RateLimitError,
     TransportTimeoutError,
 )
+from gflow_cli.redaction import redact_sensitive_text
 from gflow_cli.services.sound_generators._audio_fit import (
     fit_audio_to_mp3,
     require_audio_transcoder,
@@ -310,10 +311,11 @@ class FlowMusicSoundGenerator:
             ) from exc
         ret = extract_tool_return(parse_sse_parts(lines), tool_name)
         if ret is None:
-            said = _event_field(lines, "error", "message")
+            said = redact_sensitive_text(_event_field(lines, "error", "message") or "")
+            said = "".join(c if c.isprintable() else " " for c in said[:200])
             raise ConfigurationError(
                 f"Flow Music event stream ended without a {tool_name} result."
-                + (f" Flow Music reported: {said[:200]}." if said else ""),
+                + (f" Flow Music reported: {said}" if said else ""),
                 charged=charged,
                 remediation_hint="Check www.flowmusic.app before retrying.",
             )

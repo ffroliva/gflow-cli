@@ -832,6 +832,22 @@ def test_a_failed_tool_call_quotes_what_flow_music_said(profile_with_music: Path
     assert error.charged == "no"
 
 
+def test_a_quoted_flow_music_error_is_masked_and_printable(profile_with_music: Path) -> None:
+    secret = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLXZhbHVl"  # noqa: S105
+    said = json.dumps({"message": f"refused\x1b[31m\nAuthorization: Bearer {secret}"})
+    wire = _failing_at("nowhere", 200)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/stream"):
+            return httpx.Response(200, text=f"event: error\ndata: {said}\n\n")
+        return wire.handle_request(request)
+
+    detail = _generate_error(profile_with_music, httpx.MockTransport(handler)).detail
+    assert "refused" in detail
+    assert secret not in detail
+    assert detail.isprintable()
+
+
 # 480: an earlier song's late debit landed with this one's, so neither amount is this song's.
 @pytest.mark.parametrize("after", [600, 570, 480])
 def test_a_balance_that_did_not_move_by_one_song_states_no_charge(after: int) -> None:
