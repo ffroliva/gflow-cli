@@ -1,7 +1,8 @@
 """Opt-in live Flow Music generation through the installed CLI and MCP (#1539, #2376).
 
 Spends 5 Flow Music credits (60 tokens) per test and needs a profile already signed in via
-`gflow auth login --music`:
+`gflow auth login --music`. The cost is an account-wide balance difference: run the tests one at a
+time, with nothing else spending on the account:
 
     GFLOW_CLI_E2E_RUN_AUDIO=1 GFLOW_CLI_E2E_FLOW_MUSIC_PROFILE=<name> pytest -m e2e_audio
 """
@@ -66,6 +67,14 @@ def _assert_delivered(root: Path, report: dict[str, Any]) -> None:
     assert sound["source"] == "flow-music"
     assert sound["public_url"] and sound["public_url"].startswith("https://")
     assert sound["cost"] == {"amount": 5, "unit": "credits"}
+    delivered = _probe(root / "sounds" / "calm-cue.mp3")
+    assert delivered["format_name"] == "mp3"
+    assert abs(float(delivered["duration"]) - 15.0) <= 0.25
+    # The complete song tells the Lyria 4 tools (15 s) from the older audio__create_song (172 s).
+    assert float(_probe(sound["public_url"])["duration"]) < 60
+
+
+def _probe(source: str | Path) -> dict[str, Any]:
     probe = subprocess.run(
         [
             "ffprobe",
@@ -75,16 +84,14 @@ def _assert_delivered(root: Path, report: dict[str, Any]) -> None:
             "format=duration,format_name",
             "-of",
             "json",
-            root / "sounds" / "calm-cue.mp3",
+            source,
         ],
         capture_output=True,
         text=True,
         timeout=60,
         check=True,
     )
-    fmt = json.loads(probe.stdout)["format"]
-    assert fmt["format_name"] == "mp3"
-    assert abs(float(fmt["duration"]) - 15.0) <= 0.25
+    return json.loads(probe.stdout)["format"]
 
 
 def test_cli_generates_and_trims_a_flow_music_cue(music_case: dict[str, Any]) -> None:
