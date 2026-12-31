@@ -709,7 +709,7 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
   before and after the song. Flow Music debits a song late (measured: 6 to 17 seconds after the song's
   result arrives), so gflow saves the file and then re-reads the balance for up to about 30 seconds.
   If no debit shows by then, as happened for one of 13 measured songs, the cost is recorded as unknown.
-  That difference includes anything else the account spends on Flow Music in between, so `spent` can be
+  The balance difference includes anything else the account spends on Flow Music in between, so `spent` can be
   higher than the run's own charge. The estimate does not bound the charge: if a reply charges more than
   its estimate, the run can pass the cap by the difference; it then
   stops after that sound, also with exit 45. A reply that states no charge leaves the sound's

@@ -76,6 +76,8 @@ def _assert_delivered(root: Path, report: dict[str, Any]) -> None:
     assert abs(float(delivered["duration"]) - 15.0) <= 0.25
     # The complete song tells the Lyria 4 tools (15 s) from the older audio__create_song (172 s).
     assert float(_probe(sound["public_url"])["duration"]) < 60
+    if sound["cost"] is None:  # not a pass: a broken balance read looks the same
+        pytest.xfail("no debit seen in time: compare the account's balance")
 
 
 def _probe(source: str | Path) -> dict[str, Any]:
