@@ -43,7 +43,7 @@ def call(client: Any, tool: str, args: dict[str, Any], conversation: str | None)
     if result is None:
         raise SystemExit(f"{tool} returned no result; check www.flowmusic.app before running again")
     print(f"  {time.monotonic() - start:.1f}s", json.dumps(result)[:2500])
-    return result, conversation or fm._conversation_id(lines) or ""
+    return result, conversation or fm._event_field(lines, "conversation_id", "id") or ""
 
 
 def main() -> None:

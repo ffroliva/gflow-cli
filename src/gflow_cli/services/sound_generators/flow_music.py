@@ -13,10 +13,12 @@ Measured for Lyria 4 (#2376, 2026-12-31, scripts/dev/spike_flow_music_lyria4.py)
   then ``lyria__generate_song``. ``audio__create_song`` accepts any ``selected_model``, even one
   that does not exist, so that field alone does not choose the model.
 - The same 60 tokens are debited, but 6 to 17 seconds after the song's result arrives (six songs
-  timed). One of 13 songs was delivered and not debited minutes later: its cost stays unknown.
-- Flow Music treats the length as a hint (0:01 gave 15 s, 3:00 gave 174 s); delivered
-  clips are trimmed or looped to ``sound.seconds`` and encoded as MP3, recording both
-  ``requested_seconds`` and ``delivered_seconds``.
+  timed). Two of 37 songs were delivered and not debited minutes later: the cost stays unknown.
+- A failed tool call ends its stream with ``event: error`` and one generic message.
+- Flow Music treats the length as a hint: 0:01 gave 15 s, 1:00 gave 59 s, 3:00 gave 174 s. The
+  plan therefore asks for 5 % more, though one 5:15 request gave 208 s. Songs end at about 307 s,
+  also for 10:30. Delivered clips are trimmed or looped to ``sound.seconds`` and encoded as MP3,
+  recording both ``requested_seconds`` and ``delivered_seconds``.
 - Clips are served from an unlisted public bucket URL by default, so ``allow_public_clips``
   (CLI ``--allow-public-clips`` / MCP ``allow_public_clips=true``) is required pre-submit.
 """
@@ -54,6 +56,7 @@ from gflow_cli.errors import (
     RateLimitError,
     TransportTimeoutError,
 )
+from gflow_cli.redaction import redact_sensitive_text
 from gflow_cli.services.sound_generators._audio_fit import (
     fit_audio_to_mp3,
     require_audio_transcoder,
@@ -73,6 +76,7 @@ _MIN_SECONDS, _MAX_SECONDS = 0.5, 600.0
 _SELECTED_MODEL = "Lyria 4"  # the site's default in GET /__api/models, 2026-12-31
 _PLAN_TOOL = "lyria__write_song_plan"
 _SONG_TOOL = "lyria__generate_song"
+_LENGTH_MARGIN = 1.05  # songs came back up to 3.2 % short; a longer one is trimmed
 _DEBIT_WAIT_S = 30.0  # the debit was measured up to 17 s late
 _DEBIT_READ_TIMEOUT_S = 10.0
 _LICENCE = (
@@ -307,12 +311,15 @@ class FlowMusicSoundGenerator:
             ) from exc
         ret = extract_tool_return(parse_sse_parts(lines), tool_name)
         if ret is None:
+            said = redact_sensitive_text(_event_field(lines, "error", "message") or "")
+            said = "".join(c if c.isprintable() else " " for c in said[:200])
             raise ConfigurationError(
-                f"Flow Music event stream ended without a {tool_name} result.",
+                f"Flow Music event stream ended without a {tool_name} result."
+                + (f" Flow Music reported: {said}" if said else ""),
                 charged=charged,
                 remediation_hint="Check www.flowmusic.app before retrying.",
             )
-        return ret, _conversation_id(lines)
+        return ret, _event_field(lines, "conversation_id", "id")
 
     def _wait_for_operation(self, client: httpx.Client, operation_id: str) -> None:
         deadline = time.monotonic() + self.poll_timeout_s
@@ -467,7 +474,7 @@ def _api_client(session: FlowMusicSession, transport: httpx.BaseTransport | None
 
 def _song_plan_args(sound: Sound) -> dict[str, Any]:
     """The plan request as the site's own compose form words it for Lyria 4 (2026-12-31)."""
-    minutes, secs = divmod(max(1, round(sound.seconds)), 60)
+    minutes, secs = divmod(math.ceil(sound.seconds * _LENGTH_MARGIN), 60)
     return {
         "user_intent": f"{sound.prompt}, length {minutes}:{secs:02d}, instrumental, no vocals",
         "reference_clip_ids": [],
@@ -533,14 +540,15 @@ def _collect_sse_data(event_name: str, raw_json: str, parts: list[dict[str, Any]
                 parts.append(cast(dict[str, Any], item))
 
 
-def _conversation_id(lines: list[str]) -> str | None:
+def _event_field(lines: list[str], name: str, key: str) -> str | None:
+    """*key* of the first *name* event in the stream."""
     event = ""
     for line in lines:
         if line.startswith(_SSE_EVENT):
             event = line.removeprefix(_SSE_EVENT).strip()
-        elif event == "conversation_id" and line.startswith("data:"):
+        elif event == name and line.startswith("data:"):
             try:
-                found: Any = json.loads(line[5:]).get("id")
+                found: Any = json.loads(line[5:]).get(key)
             except (ValueError, AttributeError):
                 return None
             return found if isinstance(found, str) and found else None
@@ -682,7 +690,8 @@ def _compute_cost(tokens_before: int | None, tokens_after: int | None) -> Cost |
     if tokens_before is None or tokens_after is None:
         return None
     delta = tokens_before - tokens_after
-    # Less than a song's price: something else moved the balance, so the charge is unknown.
-    if delta < _EXPECTED_CREDITS_PER_SONG * _TOKENS_PER_CREDIT:
+    # Not one song's price: something else moved the balance too (an earlier song's late debit,
+    # another client), so this song's own charge is unknown.
+    if delta != _EXPECTED_CREDITS_PER_SONG * _TOKENS_PER_CREDIT:
         return None
-    return Cost(math.ceil(delta / _TOKENS_PER_CREDIT), "credits")
+    return Cost(_EXPECTED_CREDITS_PER_SONG, "credits")

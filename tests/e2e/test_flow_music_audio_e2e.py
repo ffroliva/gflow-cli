@@ -45,7 +45,7 @@ def music_case(installed_gflow: InstalledGFlow, tmp_path: Path) -> dict[str, Any
         'out = "sounds"\n'
         '[[sounds]]\nid = "calm-cue"\n'
         'prompt = "calm ambient felt piano, soft warm pads, slow tempo"\n'
-        'seconds = 15.0\nsource = "flow-music"\n',
+        'seconds = 60.0\nsource = "flow-music"\n',
         encoding="utf-8",
     )
     env = dict(os.environ)
@@ -66,16 +66,16 @@ def _assert_delivered(root: Path, report: dict[str, Any]) -> None:
     assert sound["status"] == "made", report
     assert sound["source"] == "flow-music"
     assert sound["public_url"] and sound["public_url"].startswith("https://")
-    if sound["cost"] is None:  # measured 2026-12-31: one of 13 songs was never debited
+    if sound["cost"] is None:  # measured 2026-12-31: two of 37 songs were never debited
         assert report["spent_is_lower_bound"] is True and report["spent"] == 0
     else:
         assert sound["cost"] == {"amount": 5, "unit": "credits"}
         assert report["spent_is_lower_bound"] is False and report["spent"] == 5
     delivered = _probe(root / "sounds" / "calm-cue.mp3")
     assert delivered["format_name"] == "mp3"
-    assert abs(float(delivered["duration"]) - 15.0) <= 0.25
-    # The complete song tells the Lyria 4 tools (15 s) from the older audio__create_song (172 s).
-    assert float(_probe(sound["public_url"])["duration"]) < 60
+    assert abs(float(delivered["duration"]) - 60.0) <= 0.25
+    # Never short of the request, or its opening is looped; the older audio__create_song made 172 s.
+    assert 60 <= float(_probe(sound["public_url"])["duration"]) < 90
     if sound["cost"] is None:  # not a pass: a broken balance read looks the same
         pytest.xfail("no debit seen in time: compare the account's balance")
 

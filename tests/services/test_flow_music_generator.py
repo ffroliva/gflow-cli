@@ -179,7 +179,7 @@ def test_generate_full_wire_roundtrip_trims_audio_and_keeps_bearer_off_gcs(
     plan, song = state["calls"]
     assert plan["part"]["tool_name"] == "lyria__write_song_plan"
     assert plan["part"]["args"] == {
-        "user_intent": "calm felt piano, length 0:02, instrumental, no vocals",
+        "user_intent": "calm felt piano, length 0:03, instrumental, no vocals",
         "reference_clip_ids": [],
         "region_edits": [],
         "title": "cue",
@@ -808,8 +808,49 @@ def test_resampled_audio_carries_no_frame_padding(monkeypatch: pytest.MonkeyPatc
     assert abs(seen[0] - 48_000 * 4) <= 4 * 4  # a few samples of resampler delay, no padding
 
 
-@pytest.mark.parametrize("after", [600, 570])
-def test_a_balance_that_barely_moved_states_no_charge(after: int) -> None:
+@pytest.mark.parametrize(
+    ("seconds", "asked"), [(0.5, "0:01"), (60.0, "1:03"), (180.0, "3:09"), (300.0, "5:15")]
+)
+def test_a_song_is_asked_for_longer_so_that_it_is_trimmed_not_looped(
+    seconds: float, asked: str
+) -> None:
+    args = flow_music._song_plan_args(Sound("cue", "piano", seconds, source="flow-music"))
+    assert f", length {asked}, " in args["user_intent"]
+
+
+def test_a_failed_tool_call_quotes_what_flow_music_said(profile_with_music: Path) -> None:
+    said = '{"type": "tool_call_failure", "message": "Error while streaming parts"}'  # live shape
+    wire = _failing_at("nowhere", 200)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/stream"):
+            return httpx.Response(200, text=f"event: error\ndata: {said}\n\n")
+        return wire.handle_request(request)
+
+    error = _generate_error(profile_with_music, httpx.MockTransport(handler))
+    assert "Error while streaming parts" in error.detail
+    assert error.charged == "no"
+
+
+def test_a_quoted_flow_music_error_is_masked_and_printable(profile_with_music: Path) -> None:
+    secret = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLXZhbHVl"  # noqa: S105
+    said = json.dumps({"message": f"refused\x1b[31m\nAuthorization: Bearer {secret}"})
+    wire = _failing_at("nowhere", 200)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/stream"):
+            return httpx.Response(200, text=f"event: error\ndata: {said}\n\n")
+        return wire.handle_request(request)
+
+    detail = _generate_error(profile_with_music, httpx.MockTransport(handler)).detail
+    assert "refused" in detail
+    assert secret not in detail
+    assert detail.isprintable()
+
+
+# 480: an earlier song's late debit landed with this one's, so neither amount is this song's.
+@pytest.mark.parametrize("after", [600, 570, 480])
+def test_a_balance_that_did_not_move_by_one_song_states_no_charge(after: int) -> None:
     assert flow_music._compute_cost(600, after) is None
 
 
