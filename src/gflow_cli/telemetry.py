@@ -33,7 +33,7 @@ from dotenv import dotenv_values
 
 from gflow_cli import __version__
 from gflow_cli.config import _env_files, _resolve_home  # pyright: ignore[reportPrivateUsage]
-from gflow_cli.errors import ConfigurationError, GFlowError, UiSelectorDriftError
+from gflow_cli.errors import GFlowError, legacy_exit_code_for
 from gflow_cli.observability import is_terminal
 
 if TYPE_CHECKING:
@@ -511,7 +511,7 @@ def note_refused_download(reason: DownloadRefusal) -> None:
 def note_handled_error(exc: BaseException | None) -> None:
     """Note where a handled error was raised, for the two whose exit code (11, 23) covers
     hundreds of raise sites: code names only, as a crash fingerprint. Never raises."""
-    if isinstance(exc, (ConfigurationError, UiSelectorDriftError)):
+    if isinstance(exc, GFlowError) and legacy_exit_code_for(exc) in (11, 23):
         try:
             _facts()["handled_error"] = crash_key(exc)
         except Exception as failure:  # noqa: BLE001 - telemetry must never affect a command

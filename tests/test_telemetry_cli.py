@@ -14,10 +14,14 @@ from click.testing import CliRunner
 from gflow_cli import telemetry
 from gflow_cli.cli import main
 from gflow_cli.errors import (
+    BrowserEngineUnavailableError,
     ConfigurationError,
     ContentPolicyError,
     GFlowError,
+    ModelModeIncompatibilityError,
     UiSelectorDriftError,
+    VideoModelSelectionError,
+    exit_code_for,
 )
 
 
@@ -417,7 +421,7 @@ def _run_failing_command(failure: GFlowError, *, as_json: bool) -> None:
     def fail() -> None:
         run_with_handlers(fail_run, cli_command="probe fail", as_json=as_json)
 
-    assert CliRunner().invoke(probe, ["fail"]).exit_code not in (0, 1)
+    assert CliRunner().invoke(probe, ["fail"]).exit_code == exit_code_for(failure)
 
 
 @pytest.mark.parametrize("as_json", [False, True])
@@ -444,8 +448,19 @@ def test_an_error_found_while_parsing_options_records_where_it_was_raised(_tele_
     assert keys[0].startswith("handled ConfigurationError from TOMLDecodeError <- tools.loader:")
 
 
-def test_a_handled_error_with_a_specific_exit_code_records_no_fingerprint(_tele_env: Path) -> None:
-    _run_failing_command(ContentPolicyError(detail="refused"), as_json=False)
+@pytest.mark.parametrize(
+    "error",
+    [
+        ContentPolicyError,
+        BrowserEngineUnavailableError,  # these three subclass ConfigurationError
+        ModelModeIncompatibilityError,
+        VideoModelSelectionError,
+    ],
+)
+def test_a_handled_error_with_a_specific_exit_code_records_no_fingerprint(
+    _tele_env: Path, error: type[GFlowError]
+) -> None:
+    _run_failing_command(error(detail="refused"), as_json=False)
     assert not [r for r in _rows(_tele_env) if r[2] == "crash"]
 
 
