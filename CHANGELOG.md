@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The weekly telemetry report names where exits 11 and 23 come from.** Both codes cover hundreds of
+  raise sites, so their totals could not show which cause was failing. A run that ends with one of them
+  now adds a code-only fingerprint (exception class and gflow-cli function names) to the existing
+  `crashes` field, from the CLI and the MCP tools. No error text, path or value is sent; `gflow telemetry
+  show` prints it. Queued jobs, multi-prompt batches, and some start-up, `--json` and MCP failures are
+  not covered yet.
+
 ## [0.125.0] — 2026-12-30
 
 ### Added

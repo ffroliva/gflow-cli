@@ -13,6 +13,16 @@ from click.testing import CliRunner
 
 from gflow_cli import telemetry
 from gflow_cli.cli import main
+from gflow_cli.errors import (
+    BrowserEngineUnavailableError,
+    ConfigurationError,
+    ContentPolicyError,
+    GFlowError,
+    ModelModeIncompatibilityError,
+    UiSelectorDriftError,
+    VideoModelSelectionError,
+    exit_code_for,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -395,6 +405,72 @@ def test_handled_crash_is_not_double_counted(_tele_env: Path) -> None:
     assert result.exit_code == 1
     crash_rows = [r for r in _rows(_tele_env) if r[1] == "cli" and r[2] == "crash"]
     assert len(crash_rows) == 1
+
+
+def _run_failing_command(failure: GFlowError, *, as_json: bool) -> None:
+    from gflow_cli._cli_helpers import run_with_handlers
+
+    async def fail_run() -> None:
+        raise failure
+
+    @click.group(cls=telemetry.CountingGroup, name="probe")
+    def probe() -> None:
+        pass
+
+    @probe.command()
+    def fail() -> None:
+        run_with_handlers(fail_run, cli_command="probe fail", as_json=as_json)
+
+    assert CliRunner().invoke(probe, ["fail"]).exit_code == exit_code_for(failure)
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+@pytest.mark.parametrize("error", [ConfigurationError, UiSelectorDriftError])
+def test_a_handled_error_that_hides_its_cause_records_where_it_was_raised(
+    _tele_env: Path, error: type[GFlowError], as_json: bool
+) -> None:
+    """Exits 11 and 23 cover hundreds of raise sites, so the code alone names no cause."""
+    _run_failing_command(error(detail="secret C:\\Users\\jane"), as_json=as_json)
+    keys = [r[3] for r in _rows(_tele_env) if r[1] == "cli" and r[2] == "crash"]
+    assert len(keys) == 1
+    assert keys[0] == f"handled {error.__name__} <- <tests> <- _cli_helpers:run_with_handlers"
+    assert "secret" not in keys[0]
+    assert "jane" not in keys[0]
+
+
+def test_an_error_found_while_parsing_options_records_where_it_was_raised(_tele_env: Path) -> None:
+    (_tele_env / "tools").mkdir()
+    (_tele_env / "tools" / "broken.toml").write_text("this is not = = toml", encoding="utf-8")
+    result = CliRunner().invoke(main, ["image", "generate", "a lake", "--tool", "broken"])
+    assert result.exit_code == 11
+    keys = [r[3] for r in _rows(_tele_env) if r[2] == "crash"]
+    assert len(keys) == 1
+    assert keys[0].startswith("handled ConfigurationError from TOMLDecodeError <- tools.loader:")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ContentPolicyError,
+        BrowserEngineUnavailableError,  # these three subclass ConfigurationError
+        ModelModeIncompatibilityError,
+        VideoModelSelectionError,
+    ],
+)
+def test_a_handled_error_with_a_specific_exit_code_records_no_fingerprint(
+    _tele_env: Path, error: type[GFlowError]
+) -> None:
+    _run_failing_command(error(detail="refused"), as_json=False)
+    assert not [r for r in _rows(_tele_env) if r[2] == "crash"]
+
+
+def test_a_handled_error_key_fits_the_endpoint_limit(
+    _tele_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The endpoint refuses a whole report over one key longer than 200 characters."""
+    monkeypatch.setattr(telemetry, "crash_key", lambda _: "x" * 200)
+    _run_failing_command(ConfigurationError(detail="d"), as_json=False)
+    assert [len(r[3]) for r in _rows(_tele_env) if r[2] == "crash"] == [200]
 
 
 def _raise_runtime_error() -> object:
