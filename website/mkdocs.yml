@@ -75,6 +75,7 @@ markdown_extensions:
 
 nav:
   - Home ↗: https://ffroliva.github.io/gflow-cli/
+  - Announcements: announcements.md
   - Getting started:
       - Introduction: index.md
       - Onboarding: onboarding.md
