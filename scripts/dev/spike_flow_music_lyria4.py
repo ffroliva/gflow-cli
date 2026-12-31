@@ -27,26 +27,23 @@ def call(client: Any, tool: str, args: dict[str, Any], conversation: str | None)
     reply = client.post(f"{FLOW_MUSIC_SITE}/__api/producer/tool-call", json=body)
     print(tool, "HTTP", reply.status_code, reply.text[:300])
     reply.raise_for_status()
-    result: Any = None
+    lines: list[str] = []
     event = ""
     url = f"{FLOW_MUSIC_SITE}/__api/messages/{reply.json()['job_id']}/stream"
     with client.stream("GET", url, params={"last_id": "0", "tool_progress": "true"}) as stream:
         for line in fm._lines_until(stream, start + 300):
+            lines.append(line)
             if line.startswith("event:"):
                 event = line[6:].strip()
-            elif line.startswith("data:"):
-                data = json.loads(line[5:])
-                if event == "conversation_id":
-                    conversation = data["id"]
-                elif event == "error":
-                    print("  error", json.dumps(data)[:600])
-                for part in data.get("parts") or []:
-                    if part.get("part_kind") == "tool-return":
-                        result = part["content"]
+            elif event == "error" and line.startswith("data:"):
+                print("  error", line[5:600])
             elif line == "" and event == "final":
                 break
+    result = fm.extract_tool_return(fm.parse_sse_parts(lines), tool)
+    if result is None:
+        raise SystemExit(f"{tool} returned no result; check www.flowmusic.app before running again")
     print(f"  {time.monotonic() - start:.1f}s", json.dumps(result)[:2500])
-    return result, conversation or ""
+    return result, conversation or fm._conversation_id(lines) or ""
 
 
 def main() -> None:

@@ -63,6 +63,7 @@ from gflow_cli.services.speech_ports import GeneratedSound, GenerationStoppedErr
 
 _EXPECTED_CREDITS_PER_SONG = 5
 _TOKENS_PER_CREDIT = 12
+_SSE_EVENT = "event:"
 _SSE_NEWLINE = re.compile(r"\r\n|\r|\n")  # not splitlines(): JSON data may hold U+2028
 _ACCEPTED_HINT = (
     "Flow Music may have accepted this song. Check www.flowmusic.app before running it again: "
@@ -286,8 +287,8 @@ class FlowMusicSoundGenerator:
                 current_event = ""
                 for line in _lines_until(reply, deadline):
                     lines.append(line)
-                    if line.startswith("event:"):
-                        current_event = line[6:].strip()
+                    if line.startswith(_SSE_EVENT):
+                        current_event = line.removeprefix(_SSE_EVENT).strip()
                     if current_event == "final" and line == "":
                         break
         except (ConfigurationError, NetworkError, ProviderCreditsError, RateLimitError):
@@ -503,8 +504,8 @@ def parse_sse_parts(lines: list[str]) -> list[dict[str, Any]]:
         line = raw_line.rstrip("\r")
         if line.startswith((":", "id:")):
             continue
-        if line.startswith("event:"):
-            event_name = line[6:].strip()
+        if line.startswith(_SSE_EVENT):
+            event_name = line.removeprefix(_SSE_EVENT).strip()
         elif line.startswith("data:"):
             data_lines.append(line[5:].strip())
         elif line == "" and data_lines:
@@ -535,8 +536,8 @@ def _collect_sse_data(event_name: str, raw_json: str, parts: list[dict[str, Any]
 def _conversation_id(lines: list[str]) -> str | None:
     event = ""
     for line in lines:
-        if line.startswith("event:"):
-            event = line[6:].strip()
+        if line.startswith(_SSE_EVENT):
+            event = line.removeprefix(_SSE_EVENT).strip()
         elif event == "conversation_id" and line.startswith("data:"):
             try:
                 found: Any = json.loads(line[5:]).get("id")
