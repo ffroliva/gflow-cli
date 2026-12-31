@@ -66,7 +66,7 @@ def _assert_delivered(root: Path, report: dict[str, Any]) -> None:
     assert sound["status"] == "made", report
     assert sound["source"] == "flow-music"
     assert sound["public_url"] and sound["public_url"].startswith("https://")
-    if sound["cost"] is None:  # measured 2026-12-31: one of 13 songs was never debited
+    if sound["cost"] is None:  # measured 2026-12-31: two of 37 songs were never debited
         assert report["spent_is_lower_bound"] is True and report["spent"] == 0
     else:
         assert sound["cost"] == {"amount": 5, "unit": "credits"}

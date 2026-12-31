@@ -16,9 +16,9 @@ Measured for Lyria 4 (#2376, 2026-12-31, scripts/dev/spike_flow_music_lyria4.py)
   timed). Two of 37 songs were delivered and not debited minutes later: the cost stays unknown.
 - A failed tool call ends its stream with ``event: error`` and one generic message.
 - Flow Music treats the length as a hint: 0:01 gave 15 s, 1:00 gave 59 s, 3:00 gave 174 s. The
-  plan therefore asks for 5 % more. Songs end at about 307 s, also for 10:30. Delivered clips are
-  trimmed or looped to ``sound.seconds`` and encoded as MP3, recording both
-  ``requested_seconds`` and ``delivered_seconds``.
+  plan therefore asks for 5 % more, though one 5:15 request gave 208 s. Songs end at about 307 s,
+  also for 10:30. Delivered clips are trimmed or looped to ``sound.seconds`` and encoded as MP3,
+  recording both ``requested_seconds`` and ``delivered_seconds``.
 - Clips are served from an unlisted public bucket URL by default, so ``allow_public_clips``
   (CLI ``--allow-public-clips`` / MCP ``allow_public_clips=true``) is required pre-submit.
 """
