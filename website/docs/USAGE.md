@@ -648,8 +648,8 @@ MCP tool `gflow_narrate` is deprecated in favour of `gflow_voice_tts` in the sam
 ## `gflow audio generate`
 
 Generate sound effects, ambience, and music cues from a TOML plan file through ElevenLabs
-(`POST /v1/sound-generation`) or Google Flow Music (`source = "flow-music"`, direct
-`audio__create_song` on `www.flowmusic.app`). ElevenLabs bills in ElevenLabs credits (measured:
+(`POST /v1/sound-generation`) or Google Flow Music (`source = "flow-music"`, made
+with Lyria 4 on `www.flowmusic.app`). ElevenLabs bills in ElevenLabs credits (measured:
 20 for a 2-second sound; key in `ELEVENLABS_API_KEY`). Flow Music bills in Flow Music credits
 (measured: 5 credits / 60 tokens per song; session saved via `gflow auth login --music` and
 renewed without a browser). Neither uses Veo/Flow video credits and neither opens a browser
@@ -676,7 +676,7 @@ seconds = 30.0          # Flow Music accepts 0.5 to 600
 source = "flow-music"   # requires --allow-public-clips and `gflow auth login --music`
 ```
 
-- **Flow Music (`source = "flow-music"`).** Sign in once per profile with `gflow auth login --music [--profile NAME]`; subsequent runs renew the Supabase refresh token without a browser and save the rotated token with owner-only permissions. Because Flow Music serves clips from an unlisted public URL by default, `--allow-public-clips` is required before any request is sent (otherwise exit 11, nothing billed). Flow Music ignores exact clip durations, so gflow trims or loops the delivered audio to `seconds` as MP3 (using PyAV from `gflow-cli[chain]`, or `ffmpeg` on `PATH`) and records both `requested_seconds`, `delivered_seconds`, and `public_url` in `manifest.json`. `influence` is not supported by Flow Music and is refused pre-submit. Songs are instrumental only: gflow has no option for lyrics. Only the trimmed or looped MP3 is saved; the complete song is at `public_url`, and how long it stays there is not measured, so download it if you want to keep it. Do that before `--force`, which replaces the record. Flow Music also marked the measured clips as allowed for public use (`allow_public_use: true`); gflow does not change that setting. How it works: [ARCHITECTURE § Flow Music](ARCHITECTURE.md#flow-music-a-separate-service).
+- **Flow Music (`source = "flow-music"`).** Songs are made with Lyria 4, the site's default model on 2026-12-31; gflow has no option to choose another. Flow Music first expands the prompt into its own song plan, as on the site, so the model does not get the prompt word for word. Sign in once per profile with `gflow auth login --music [--profile NAME]`; subsequent runs renew the Supabase refresh token without a browser and save the rotated token with owner-only permissions. Because Flow Music serves clips from an unlisted public URL by default, `--allow-public-clips` is required before any request is sent (otherwise exit 11, nothing billed). Flow Music treats the length as a hint (measured: 15 s for a 1-second request, 174 s for 3 minutes), so gflow trims or loops the delivered audio to `seconds` as MP3 (using PyAV from `gflow-cli[chain]`, or `ffmpeg` on `PATH`) and records both `requested_seconds`, `delivered_seconds`, and `public_url` in `manifest.json`. `influence` is not supported by Flow Music and is refused pre-submit. Songs are instrumental only: gflow has no option for lyrics. Only the trimmed or looped MP3 is saved; the complete song is at `public_url`, and how long it stays there is not measured, so download it if you want to keep it. Do that before `--force`, which replaces the record. Flow Music also marked the measured clips as allowed for public use (`allow_public_use: true`); gflow does not change that setting. How it works: [ARCHITECTURE § Flow Music](ARCHITECTURE.md#flow-music-a-separate-service).
 - **Openverse (`source = "openverse"`).** Free, no account and no key: the prompt is a search of
   [Openverse](https://openverse.org)'s audio library (Freesound and Jamendo recordings), not a
   generation, so write it as plain search words (`door slam`, `rain on a window`) and expect a
@@ -710,9 +710,12 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
   sound's expected cost (ElevenLabs: 10 per second; Flow Music: 5 per song, whatever its length) to
   what it has spent, and refuses a request whose estimate would exceed the cap (exit 45). The spent
   figure comes from ElevenLabs' `character-cost` reply header, or from the Flow Music balance read
-  before and after the song. That difference includes anything else the account spends on Flow Music in
-  between, so `spent` can be higher than the run's own charge. The estimate does not bound the charge: if a
-  reply charges more than its estimate, the run can pass the cap by the difference; it then
+  before and after the song. Flow Music debits a song late (measured: 6 to 17 seconds after the song's
+  result arrives), so gflow saves the file and then re-reads the balance for up to about 30 seconds.
+  If no debit shows by then, as happened for one of 13 measured songs, the cost is recorded as unknown.
+  The balance difference includes anything else the account spends on Flow Music in between, so `spent` can be
+  higher than the run's own charge. The estimate does not bound the charge: if a reply charges more than
+  its estimate, the run can pass the cap by the difference; it then
   stops after that sound, also with exit 45. A reply that states no charge leaves the sound's
   `cost` `null` (its `estimated_cost` is still recorded) and the file is kept; `spent` then
   counts stated charges only and is a lower bound (`spent_is_lower_bound: true`, "at least" in
@@ -728,8 +731,9 @@ source = "flow-music"   # requires --allow-public-clips and `gflow auth login --
 - **One run per output folder.** A run holds a lock in the output folder; a second run on the
   same folder fails at once with exit 11 and names the holder. A dry run takes no lock. The MCP twin also passes the
   generation rate limit the other billed tools use (a dry run does not).
-- **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no
-  further request, marks the remaining sounds `skipped` and writes the manifest.
+- **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no further
+  request (a Flow Music sound still at its free song plan is not bought), marks the remaining sounds
+  `skipped` and writes the manifest.
 - **Paid attempts are recorded.** A sound is written to `<id>.<attempt>.mp3.part`, a name
   unique to that paid attempt, then renamed to `<id>.mp3`, so no run overwrites an earlier
   attempt's `.part` file (`--force` does replace `<id>.mp3`). If the rename fails (for example a media player holds the file), the run

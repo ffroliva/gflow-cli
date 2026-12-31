@@ -39,7 +39,7 @@ from gflow_cli.services.sound_plan import (
     SoundStatus,
     parse_sound_plan,
 )
-from gflow_cli.services.speech_ports import SoundGenerator
+from gflow_cli.services.speech_ports import GenerationStoppedError, SoundGenerator
 
 MANIFEST = "manifest.json"
 _FREE_SOURCES = frozenset({"openverse"})
@@ -171,6 +171,7 @@ def generate_sounds(
         profile=profile,
         allow_public_clips=allow_public_clips,
         max_credits=max_credits,
+        should_stop=should_stop,
     )
     _check_targets(plan, out_dir)
     report = SoundReport(plan_file, out_dir, dry_run)
@@ -209,6 +210,7 @@ def check_sound_plan(
     profile: str | None = None,
     allow_public_clips: bool = False,
     max_credits: int | None = None,
+    should_stop: Callable[[], bool] = lambda: False,
 ) -> tuple[SoundPlan, Path, SoundGenerator]:
     """The plan, its output folder and generator; reads only the plan, sends and writes nothing."""
     plan = load_sound_plan(plan_file)
@@ -233,6 +235,7 @@ def check_sound_plan(
         settings or get_settings(),
         profile=profile,
         allow_public_clips=allow_public_clips,
+        should_stop=should_stop,
     )
     _check_limits(plan, gen)
     return plan, out_dir, gen
@@ -488,6 +491,9 @@ def _generate(
 ) -> SoundOutcome:
     try:
         made = gen.generate(sound)
+    except GenerationStoppedError:
+        report.stopped = True
+        return SoundOutcome(sound, path, "skipped")
     except GFlowError as exc:
         # A free library's miss (no match, unusable file) fails that sound only; a network,
         # rate-limit or provider error still stops the run.
@@ -519,6 +525,10 @@ def _generate(
         attempt = {**paid, "part": exc.kept}
         error = f"{exc.error.title}: {exc.error.detail}"
         return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
+    if made.settle_cost is not None:  # the file is saved, so a run stopped here keeps it
+        provenance = replace(provenance, cost=made.settle_cost())
+        report.unknown.remove(sound.id)
+        _count_charge(report, sound, provenance.cost)
     if max_credits is not None and report.spent > max_credits:
         halted = CreditCapExceededError(
             f"{sound.id} was charged more than the {expected} credits expected, bringing the "
@@ -544,13 +554,16 @@ def _default_generator(
     *,
     profile: str | None = None,
     allow_public_clips: bool = False,
+    should_stop: Callable[[], bool] = lambda: False,
 ) -> SoundGenerator:
     key = settings.elevenlabs_api_key
     return SourceRouterSoundGenerator(
         {
             "elevenlabs": ElevenLabsSoundGenerator(api_key=key.get_secret_value() if key else None),
             "flow-music": FlowMusicSoundGenerator(
-                profile=profile, allow_public_clips=allow_public_clips
+                profile=profile,
+                allow_public_clips=allow_public_clips,
+                should_stop=should_stop,
             ),
             "openverse": OpenverseSoundGenerator(),
         }

@@ -1,7 +1,8 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from gflow_cli.services.sound_plan import Provenance, Sound
+from gflow_cli.services.sound_plan import Cost, Provenance, Sound
 from gflow_cli.services.word_timings import TimingSource, WordTiming
 
 
@@ -58,6 +59,12 @@ class SpeechSynthesizer(Protocol):
 class GeneratedSound:
     audio_bytes: bytes
     provenance: Provenance
+    # Set when the provider states the charge late: call it once the bytes are saved.
+    settle_cost: Callable[[], Cost | None] | None = None
+
+
+class GenerationStoppedError(Exception):
+    """The caller asked to stop before the paid request, so nothing was charged."""
 
 
 class SoundGenerator(Protocol):
