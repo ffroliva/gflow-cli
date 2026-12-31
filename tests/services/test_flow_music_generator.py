@@ -136,6 +136,7 @@ def test_generate_full_wire_roundtrip_trims_audio_and_keeps_bearer_off_gcs(
             assert body["part"]["args"]["sound_prompt"] == "calm felt piano"
             assert body["part"]["args"]["lyrics_id"] == expected_id
             assert body["client_context"]["lyrics_id_map"] == {expected_id: expected_lyrics}
+            assert body["client_context"]["selected_model"] == "Lyria 4"
             return httpx.Response(200, json={"job_id": "job-1"})
         if path == "/__api/messages/job-1/stream":
             return httpx.Response(

@@ -582,7 +582,7 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 **One song.** All steps are plain HTTP; no browser starts.
 
 1. Read the balance (`GET /__api/billing/credits`).
-2. Submit `audio__create_song` (`POST /__api/producer/tool-call`), which returns a `job_id`. This call bypasses the site's chat agent, which rewrites prompts; the clip record then holds the prompt exactly as sent. What the model itself receives cannot be observed. The lyrics are always `[Instrumental]` plus an end marker.
+2. Submit `audio__create_song` (`POST /__api/producer/tool-call`), which returns a `job_id`. The model is fixed in the adapter (Lyria 4, marked default by `GET /__api/models` on 2026-12-31). This call bypasses the site's chat agent, which rewrites prompts; the clip record then holds the prompt exactly as sent. What the model itself receives cannot be observed. The lyrics are always `[Instrumental]` plus an end marker.
 3. Follow the job's event stream (`GET /__api/messages/{job_id}/stream`) for the operation id and the `clip_id`.
 4. Poll `GET /__api/audio-create-song-status/{operation_id}`, then `POST /__api/clips` until the clip has an `audio_url`.
 5. Download the audio from Google's public storage bucket, read the balance again for the cost, and trim or loop the audio to the plan's `seconds`.

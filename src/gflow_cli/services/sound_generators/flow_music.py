@@ -63,7 +63,7 @@ _ACCEPTED_HINT = (
     "a re-run can bill twice."
 )
 _MIN_SECONDS, _MAX_SECONDS = 0.5, 600.0
-_SELECTED_MODEL = "Lyria 3.5"
+_SELECTED_MODEL = "Lyria 4"  # the site's default in GET /__api/models, 2026-12-31
 _LICENCE = (
     "Google Terms of Service and Generative AI Prohibited Use Policy "
     "(no Google ownership claim; user responsible for lawful use and third-party rights)"

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Flow Music songs are made with Lyria 4 (#2376).** `gflow audio generate` and the MCP tool
+  `gflow_generate_audio` asked for Lyria 3.5; Flow Music now lists Lyria 4 as its default model.
 - **The weekly telemetry report names where exits 11 and 23 come from.** Both codes cover hundreds of
   raise sites, so their totals could not show which cause was failing. A run that ends with one of them
   now adds a code-only fingerprint (exception class and gflow-cli function names) to the existing
