@@ -85,7 +85,7 @@ def fit_audio_with_duration(
     output_format: AudioOutputFormat = "mp3",
     charged: Charged = "yes",
     probe_duration: bool = True,
-) -> tuple[bytes, float, float]:
+) -> tuple[bytes, float, float | None]:
     """Trim/loop *raw_audio* from *start_seconds*; return ``(bytes, delivered_s, full_s)``."""
     _validate_start(start_seconds)
     if importlib.util.find_spec("av") is not None:
@@ -170,15 +170,16 @@ def _fit_with_pyav(
     _av: Any = av
     pcm = _decode_pcm_pyav(_av, raw_audio, charged=charged)
     total_frames = len(pcm) // _BYTES_PER_FRAME
-    full_seconds = round(total_frames / _SAMPLE_RATE, 3)
-    start_frame = round(start_seconds * _SAMPLE_RATE)
-    if start_seconds > 0 and start_frame >= total_frames:
+    total_seconds = total_frames / _SAMPLE_RATE
+    full_seconds = round(total_seconds, 3)
+    if start_seconds > 0 and start_seconds >= total_seconds:
         raise ConfigurationError(
             f"Requested start ({start_seconds:g} s) is past the end of the audio "
             f"({full_seconds:g} s).",
             charged=charged,
             remediation_hint=f"Choose a start time below {full_seconds:g} s.",
         )
+    start_frame = round(start_seconds * _SAMPLE_RATE) if start_seconds > 0 else 0
     sliced = pcm[start_frame * _BYTES_PER_FRAME :]
     target_frames = max(1, round(target_seconds * _SAMPLE_RATE))
     if not loop:
@@ -295,6 +296,58 @@ def _ffmpeg_cmd(
     ]
 
 
+def _slice_ffmpeg_segment(
+    ffmpeg: str,
+    src: Path,
+    segment: Path,
+    start_seconds: float,
+    *,
+    charged: Charged,
+) -> None:
+    """Trim *src* from *start_seconds* into an unlooped PCM WAV segment so looping matches PyAV."""
+    proc = subprocess.run(  # noqa: S603 - fixed argv, ffmpeg resolved via shutil.which
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(src),
+            "-ss",
+            f"{start_seconds:.3f}",
+            "-vn",
+            "-ar",
+            str(_SAMPLE_RATE),
+            "-ac",
+            "2",
+            "-c:a",
+            "pcm_s16le",
+            str(segment),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    if proc.returncode != 0 or not segment.is_file():
+        raise ConfigurationError(
+            f"ffmpeg could not trim the audio from {start_seconds:g} s (exit {proc.returncode}).",
+            charged=charged,
+            remediation_hint="Install `gflow-cli[chain]` or verify ffmpeg support.",
+        )
+    try:
+        with wave.open(str(segment), "rb") as wav:
+            frames = wav.getnframes()
+    except (OSError, wave.Error, EOFError):
+        frames = 0
+    if frames <= 0:
+        raise ConfigurationError(
+            f"Requested start ({start_seconds:g} s) is past the end of the audio.",
+            charged=charged,
+            remediation_hint="Choose a smaller start time within the song.",
+        )
+
+
 def _fit_with_ffmpeg(
     ffmpeg: str,
     raw_audio: bytes,
@@ -305,7 +358,7 @@ def _fit_with_ffmpeg(
     output_format: AudioOutputFormat = "mp3",
     charged: Charged = "yes",
     probe_duration: bool = True,
-) -> tuple[bytes, float, float]:
+) -> tuple[bytes, float, float | None]:
     with tempfile.TemporaryDirectory(prefix="gflow-music-") as tmp:
         root = Path(tmp)
         src = root / "source.audio"
@@ -321,13 +374,20 @@ def _fit_with_ffmpeg(
                 charged=charged,
                 remediation_hint=f"Choose a start time below {full_seconds:g} s.",
             )
+        encode_src = src
+        encode_start = start_seconds
+        if start_seconds > 0 and loop:
+            # Trim first without looping so looping repeats only the selected tail (matching PyAV).
+            encode_src = root / "segment.wav"
+            _slice_ffmpeg_segment(ffmpeg, src, encode_src, start_seconds, charged=charged)
+            encode_start = 0.0
         proc = subprocess.run(  # noqa: S603 - fixed argv, ffmpeg resolved via shutil.which
             _ffmpeg_cmd(
                 ffmpeg,
-                src,
+                encode_src,
                 dst,
                 target_seconds,
-                start_seconds=start_seconds,
+                start_seconds=encode_start,
                 loop=loop,
                 output_format=output_format,
             ),
@@ -343,8 +403,13 @@ def _fit_with_ffmpeg(
                 remediation_hint="Install `gflow-cli[chain]` or verify ffmpeg support.",
             )
         delivered = target_seconds if loop else _encoded_seconds(proc.stdout, target_seconds)
-        measured_full = full_seconds if full_seconds is not None else round(delivered, 3)
-        return dst.read_bytes(), round(delivered, 3), measured_full
+        if start_seconds > 0 and not loop and delivered <= 0:
+            raise ConfigurationError(
+                f"Requested start ({start_seconds:g} s) is past the end of the audio.",
+                charged=charged,
+                remediation_hint="Choose a smaller start time within the song.",
+            )
+        return dst.read_bytes(), round(delivered, 3), full_seconds
 
 
 def _encoded_seconds(progress: str, target_seconds: float) -> float:

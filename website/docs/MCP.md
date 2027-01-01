@@ -133,10 +133,13 @@ ElevenLabs (`source = "elevenlabs"`, `ELEVENLABS_API_KEY`, ElevenLabs credits) o
 Music (`source = "flow-music"`: sign in with `gflow auth login --music`, 5 Flow Music credits per
 song, needs `allow_public_clips: true`) or Openverse (`source = "openverse"`, free). Flow Music
 saves the untouched complete song (`<id>.full.<ext>`) beside `<id>.<mp3|wav>`, supports `start`
-and `format` (`mp3`/`wav`) with 0-credit local re-cutting, restores deleted complete songs (or
-legacy `public_url` records) for 0 credits without regenerating, records `clip_id`, `audio_url`,
-`wav_url`, `full_file`, `full_duration_seconds`, `full_sha256`, `title`, `model`, `lyrics`,
-`generated_at`, and `start`, and preserves earlier songs in a flat `previous_songs` list on `force`.
+(offset) and `format` (`mp3`/`wav`) with 0-credit local re-cutting for `seconds` duration,
+restores deleted complete songs (or legacy `public_url` records) for 0 credits without
+regenerating, records optional metadata when available (`clip_id`, `audio_url`, `wav_url`,
+`full_file`, `full_duration_seconds`, `full_sha256`, `title`, `model`, `lyrics`, `generated_at`,
+`start`; omitted when unavailable), and archives earlier manifest records (not audio files) in a
+flat `previous_songs` list on `force` — copy the old complete file first to keep it, since a
+same-extension replacement can overwrite it and invalidate its old URL.
 A Flow Music song is at most about 5 minutes long, and the call waits up to about 30 seconds more after each song for its debit. No Flow video/image
 credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
 needs no key or session, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is

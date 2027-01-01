@@ -1072,3 +1072,95 @@ def test_restore_complete_audio_refreshes_clip_and_refuses_missing_or_corrupt(
         gen.restore_complete_audio(sound, earlier)
     assert miss_err.value.charged == "no"
     assert miss_err.value.next_action == "fix_input"
+
+
+def test_fit_audio_rejects_huge_finite_start_without_overflow() -> None:
+    from gflow_cli.services.sound_generators._audio_fit import fit_audio_with_duration
+
+    with pytest.raises(ConfigurationError, match="past the end") as caught:
+        fit_audio_with_duration(_wav_bytes(1.0), 0.5, start_seconds=1e308, charged="no")
+    assert caught.value.charged == "no"
+
+
+def test_ffmpeg_fallback_trims_before_looping_and_does_not_fake_full_duration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.services.sound_generators import _audio_fit
+
+    calls: list[list[str]] = []
+    monkeypatch.setattr(_audio_fit.importlib.util, "find_spec", lambda _name: None)
+    monkeypatch.setattr(
+        _audio_fit.shutil, "which", lambda name: "ffmpeg" if name == "ffmpeg" else None
+    )
+
+    def fake_run(argv: list[str], **_kw: Any) -> Any:
+        calls.append(argv)
+        out = Path(argv[-1])
+        if "-ss" in argv and "-stream_loop" not in argv:
+            out.write_bytes(_wav_bytes(1.0))
+        else:
+            out.write_bytes(b"ID3trimmed")
+        return type("Proc", (), {"returncode": 0, "stdout": ""})()
+
+    monkeypatch.setattr(_audio_fit.subprocess, "run", fake_run)
+    encoded, delivered, full_s = _audio_fit.fit_audio_with_duration(
+        _wav_bytes(3.0), 2.0, start_seconds=2.0, output_format="mp3", charged="no"
+    )
+    assert encoded == b"ID3trimmed"
+    assert delivered == 2.0
+    assert full_s is None
+    assert len(calls) == 2
+    assert "-stream_loop" not in calls[0] and "-ss" in calls[0]
+    assert "-stream_loop" in calls[1]
+
+    # Empty trimmed segment with ffprobe absent raises ConfigurationError with caller's charged.
+    def empty_trim(argv: list[str], **_kw: Any) -> Any:
+        Path(argv[-1]).write_bytes(b"")
+        return type("Proc", (), {"returncode": 0, "stdout": ""})()
+
+    monkeypatch.setattr(_audio_fit.subprocess, "run", empty_trim)
+    with pytest.raises(ConfigurationError, match="past the end") as caught:
+        _audio_fit.fit_audio_with_duration(
+            _wav_bytes(3.0), 1.0, start_seconds=5.0, output_format="mp3", charged="no"
+        )
+    assert caught.value.charged == "no"
+
+
+def test_generate_attaches_complete_audio_when_fit_fails(profile_with_music: Path) -> None:
+    wav_fixture = _wav_bytes(2.0)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "media.flowmusic.app":
+            return httpx.Response(200, content=wav_fixture, headers={"content-type": "audio/wav"})
+        path = request.url.path
+        if path == "/__api/billing/credits":
+            return httpx.Response(200, json={"data": {"tokens_remaining": 600}})
+        if path == "/__api/producer/tool-call":
+            return httpx.Response(200, json={"job_id": "job-1"})
+        if path == "/__api/messages/job-1/stream":
+            return httpx.Response(200, text=_sse_body())
+        if path == "/__api/audio-create-song-status/op-1":
+            return httpx.Response(200, json={"status": "complete"})
+        if path == "/__api/clips":
+            return httpx.Response(
+                200,
+                json={
+                    "clips": {
+                        "clip-1": {
+                            "duration": {"status": "completed", "value": 2.0},
+                            "audio_url": _PUBLIC_URL,
+                        }
+                    }
+                },
+            )
+        raise AssertionError(f"unexpected {request.url}")
+
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ConfigurationError, match="past the end") as caught:
+        gen.generate(Sound("cue", "calm piano", 1.0, start=10.0, source="flow-music"))
+    assert vars(caught.value)["complete_audio"] == wav_fixture
+    assert vars(caught.value)["accepted_provenance"].clip_id == "clip-1"

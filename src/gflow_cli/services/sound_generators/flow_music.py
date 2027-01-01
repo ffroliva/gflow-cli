@@ -33,7 +33,7 @@ import time
 import uuid
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -202,39 +202,51 @@ class FlowMusicSoundGenerator:
                 complete_ext = _audio_ext(
                     download_url, content_type, fallback="wav" if want_wav else "m4a"
                 )
-                trimmed_bytes, delivered_seconds, measured_full = fit_audio_with_duration(
-                    raw_audio,
-                    sound.seconds,
-                    start_seconds=sound.start,
-                    output_format=sound.effective_format,
+                full_sha256 = hashlib.sha256(raw_audio).hexdigest()
+                generated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+                base_prov = Provenance(
+                    source="flow-music",
+                    prompt=sound.prompt,
+                    licence=_LICENCE,
+                    attribution="",
+                    cost=None,  # debited seconds later: see settle_cost
+                    requested_seconds=sound.seconds,
+                    delivered_seconds=0.0,
+                    public_url=meta.audio_url,
+                    clip_id=meta.clip_id,
+                    audio_url=meta.audio_url,
+                    wav_url=meta.wav_url,
+                    full_file=sound.full_file_name(complete_ext),
+                    full_duration_seconds=meta.duration_seconds,
+                    full_sha256=full_sha256,
+                    title=meta.title,
+                    model=meta.model or _SELECTED_MODEL,
+                    lyrics=meta.lyrics,
+                    generated_at=generated_at,
+                    start=sound.start,
                 )
+                try:
+                    trimmed_bytes, delivered_seconds, measured_full = fit_audio_with_duration(
+                        raw_audio,
+                        sound.seconds,
+                        start_seconds=sound.start,
+                        output_format=sound.effective_format,
+                    )
+                except GFlowError as exc:
+                    # Preserve the downloaded song and restoration metadata so a retry recuts.
+                    vars(exc)["accepted_provenance"] = base_prov
+                    vars(exc)["complete_audio"] = raw_audio
+                    vars(exc)["complete_ext"] = complete_ext
+                    raise
         full_duration = (
             meta.duration_seconds if meta.duration_seconds is not None else measured_full
         )
-        full_sha256 = hashlib.sha256(raw_audio).hexdigest()
-        generated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
         return GeneratedSound(
             trimmed_bytes,
-            Provenance(
-                source="flow-music",
-                prompt=sound.prompt,
-                licence=_LICENCE,
-                attribution="",
-                cost=None,  # debited seconds later: see settle_cost
-                requested_seconds=sound.seconds,
+            replace(
+                base_prov,
                 delivered_seconds=delivered_seconds,
-                public_url=meta.audio_url,
-                clip_id=meta.clip_id,
-                audio_url=meta.audio_url,
-                wav_url=meta.wav_url,
-                full_file=sound.full_file_name(complete_ext),
                 full_duration_seconds=full_duration,
-                full_sha256=full_sha256,
-                title=meta.title,
-                model=meta.model or _SELECTED_MODEL,
-                lyrics=meta.lyrics,
-                generated_at=generated_at,
-                start=sound.start,
             ),
             settle_cost=lambda: self._settled_cost(session, tokens_before),
             complete_audio=raw_audio,
