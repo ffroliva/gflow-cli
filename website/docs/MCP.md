@@ -1165,8 +1165,9 @@ UUID, for each generation you intend, and send it again whenever you repeat that
 - The key is not stored; the `task_id` is derived from it. Anyone who knows the key can compute
   the task id, so do not use a guessable text on a shared server.
 - `browser_visibility` and `wait` may differ between the calls.
-- Without a key nothing changes. The CLI has no equivalent yet, and `gflow_movie_run` resumes by
-  `run_id` instead.
+- Without a key nothing changes. The CLI single-request generation commands take the same
+  `--idempotency-key` ([USAGE.md](USAGE.md#idempotency-keys-for-generation-commands-idempotency-key)),
+  and `gflow_movie_run` resumes by `run_id` instead.
 
 ### 6.5 Before filing
 

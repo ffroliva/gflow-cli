@@ -153,9 +153,11 @@ _FIXED: dict[str, Entry] = {
     ),
     "idempotent_submit": (
         "partial",
-        "The MCP image, video, extend and edit tools take an idempotency_key: a repeated call "
-        "with it returns the recorded outcome and submits nothing, among callers that share one "
-        "GFLOW_CLI_HOME (#2238). Without a key, on the CLI, and for movies and layers, a retried "
+        "The MCP image, video, extend and edit tools take an idempotency_key, and the CLI "
+        "single-request generation commands take --idempotency-key: a repeated call with the "
+        "same key and arguments returns the recorded outcome and submits nothing, among callers "
+        "that share one GFLOW_CLI_HOME (#2238). A crash leaves the key blocked rather than "
+        "resubmitting. Without a key, and for movies, layers, batch and upscale, a retried "
         "submit is a new generation and may be charged again.",
     ),
     "reconcile": (

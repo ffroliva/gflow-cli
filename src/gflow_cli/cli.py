@@ -18,7 +18,14 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from gflow_cli import __version__, json_output, profile_store, telemetry, telemetry_upload
+from gflow_cli import (
+    __version__,
+    cli_idempotency,
+    json_output,
+    profile_store,
+    telemetry,
+    telemetry_upload,
+)
 from gflow_cli import auth as auth_mod
 from gflow_cli._cli_helpers import (
     OutputFormat,
@@ -221,6 +228,12 @@ def _global_width(root: click.Group, current: click.Command, args: list[str], i:
         return 2
     if arg.startswith("--env-file="):
         return 1
+    if arg == "--idempotency-key":
+        if i + 1 >= len(args):  # in front, it would take the command's name as its key
+            raise click.BadOptionUsage(arg, "Option '--idempotency-key' requires an argument.")
+        return 2
+    if arg.startswith("--idempotency-key="):
+        return 1
     if arg not in ("-v", "--verbose"):
         return 0
     own = any({"-v", "--verbose"} & {*p.opts} for p in current.params)
@@ -269,6 +282,7 @@ class _RootGroup(telemetry.CountingGroup):
         try:
             return super().invoke(ctx)
         finally:
+            cli_idempotency.clear()
             if env_file_override() != previous:
                 set_env_file(previous)
                 telemetry.killed.cache_clear()
@@ -335,8 +349,20 @@ def _bootstrap_settings_and_logging(ctx: click.Context) -> None:
     default=None,
     help="Load this .env file instead of ./.env (overrides GFLOW_CLI_ENV_FILE).",
 )
+@click.option(
+    "--idempotency-key",
+    "idempotency_key",
+    type=str,
+    default=None,
+    help=(
+        "Repeat a single-request generation safely: an earlier call with this key returns "
+        "its recorded outcome and submits nothing (same arguments and profile)."
+    ),
+)
 @click.pass_context
-def main(ctx: click.Context, verbose: bool, env_file: str | None) -> None:
+def main(
+    ctx: click.Context, verbose: bool, env_file: str | None, idempotency_key: str | None
+) -> None:
     """gflow — drive Google Flow Veo I2V from the terminal."""
     # Process-boundary bootstrap. Order matters:
     # 1. bind_contextvars() attaches process-scoped fields that flow through
@@ -355,6 +381,10 @@ def main(ctx: click.Context, verbose: bool, env_file: str | None) -> None:
         tolerate_a_dead_stderr()
     _apply_env_file_option(ctx, env_file)
     _bootstrap_settings_and_logging(ctx)
+    if idempotency_key is not None:
+        argv = ctx.meta.get(telemetry.ARGV_META, [])
+        cli_idempotency.activate(idempotency_key, argv)
+        cli_idempotency.check_invocation(argv, idempotency_key)
     if verbose:
         # Lower the structlog filter to DEBUG. We DO NOT call
         # `logging.basicConfig` — structlog owns logging in v0.4+. The
@@ -1061,6 +1091,7 @@ main.add_command(_scene_group)
 main.add_command(_setup_command)
 main.add_command(_telemetry_group)
 main.add_command(_tools_group)
+cli_idempotency.install_guards(main)
 
 
 # --- mcp --------------------------------------------------------------------

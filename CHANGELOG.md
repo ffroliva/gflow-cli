@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`--idempotency-key` on the CLI generation commands (#2238).** The single-request generation
+  commands (`image t2i`, `image i2i`, `video t2v`, `i2v`, `r2v`, `edit`, `extend` and the
+  `generate` bridges) take a global `--idempotency-key KEY`, the CLI half of the MCP
+  `idempotency_key`. The first call records its outcome in the local catalog; a later call with
+  the same key, arguments and profile replays the recorded output (JSON payloads add
+  `idempotent_replay: true`) or error and submits nothing. Another request under the same key
+  exits 2, and a crash leaves the key blocked rather than resubmitting. Only the SHA-256 of the
+  key is stored. Covers callers that share one `GFLOW_CLI_HOME`; Flow itself knows nothing
+  about it.
+
 ### Fixed
 
 - **Installer guidance for pinned uv tools and redirected stderr (#2373).** `uv tool upgrade`

@@ -21,6 +21,7 @@ from gflow_cli.canonical import (
     OMITTED_PARAMS,
     REFUSED_PARAMS,
     SUPPORTED,
+    canonical_request_and_args,
     canonicalize_argv,
 )
 from gflow_cli.cli import main
@@ -520,3 +521,16 @@ def test_an_env_file_inside_the_command_line_is_refused(argv: list[str]) -> None
     """Its settings would not reach the key: the agentic UI is a different request."""
     with pytest.raises(click.UsageError, match="before request-key"):
         canonicalize_argv(argv)
+
+
+def test_idempotency_key_does_not_change_the_request_key() -> None:
+    plain = canonicalize_argv(["image", "t2i", "a cat"])
+    assert canonicalize_argv(["--idempotency-key", "k", "image", "t2i", "a cat"]) == plain
+    assert canonicalize_argv(["image", "t2i", "a cat", "--idempotency-key", "k"]) == plain
+
+
+def test_canonical_request_and_args_returns_parsed_options() -> None:
+    request, args = canonical_request_and_args(["image", "t2i", "a cat", "--count", "2"])
+    assert request.params["prompt"] == "a cat"
+    assert args["count"] == 2
+    assert args["prompts"] == ("a cat",)

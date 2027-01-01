@@ -101,6 +101,17 @@ class CanonicalRequest:
         }
 
 
+def canonical_request_and_args(argv: Sequence[str]) -> tuple[CanonicalRequest, dict[str, Any]]:
+    """The canonical request and the command options Click parsed for it (#2238).
+
+    ``canonicalize_argv`` returns only the request; ``--idempotency-key`` also hashes the
+    parsed options, which cover what the request key omits (output path, project, transport).
+    """
+    path, command, args = _resolve(argv)
+    given = _parse(path, command, args)
+    return _canonical_request(path, given), given
+
+
 def canonicalize_argv(argv: Sequence[str]) -> CanonicalRequest:
     """The canonical form of the generation *argv* asks for (without the leading ``gflow``).
 
@@ -112,8 +123,10 @@ def canonicalize_argv(argv: Sequence[str]) -> CanonicalRequest:
         click.UsageError: *argv* does not parse, names a missing file, uses ``--tool``, or is
             not one generation (see :data:`SUPPORTED`).
     """
-    path, command, args = _resolve(argv)
-    given = _parse(path, command, args)
+    return canonical_request_and_args(argv)[0]
+
+
+def _canonical_request(path: str, given: dict[str, Any]) -> CanonicalRequest:
     params = {k: v for k, v in given.items() if k not in OMITTED_PARAMS}
     _NORMALIZERS[path](params)
     if path.startswith("image ") and _agentic(given):
