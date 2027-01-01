@@ -9,15 +9,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import click
 import pytest
 from click.testing import CliRunner
 
+from gflow_cli._cli_helpers import confirm_or_require_yes, run_with_handlers
 from gflow_cli.cli import main
 from gflow_cli.cli_idempotency import key_id_of, run_guarded
 from gflow_cli.config import get_settings
 from gflow_cli.data.idempotency_repo import CliIdempotencyRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ContentPolicyError
+from gflow_cli.errors import ContentPolicyError, ProfileLockedError, mark_uncharged
 from tests.cli.fakes import _make_generated_image, _make_t2i_client
 
 KEY = "one-intended-take"
@@ -99,6 +101,118 @@ def test_repeat_replays_table_output_and_notes_it(runner: CliRunner, tmp_path: P
     assert second.stdout == first.stdout
     assert "idempotent replay" in second.stderr
     client.generate_image.assert_awaited_once()
+
+
+def test_repeat_replays_recorded_stderr_in_json_too(runner: CliRunner, tmp_path: Path) -> None:
+    client = _make_t2i_client(images=[_make_generated_image(media_name="m1")])
+    args = [
+        "image",
+        "t2i",
+        "a cat",
+        "--out",
+        str(tmp_path / "out"),
+        "--json",
+        "--idempotency-key",
+        KEY,
+    ]
+    with _t2i_running(client, tmp_path):
+        first = runner.invoke(main, args, catch_exceptions=False)
+        with DataStore.open(get_settings().resolved_db_path()) as store:
+            with store.transaction(immediate=True):
+                store.conn.execute(
+                    "UPDATE cli_idempotency SET stderr = ? WHERE key_id = ?",
+                    ("gflow: image saved to out/m1.png\n", key_id_of(KEY)),
+                )
+        second = runner.invoke(main, args, catch_exceptions=False)
+
+    assert first.exit_code == 0, first.output
+    assert second.exit_code == 0, second.output
+    assert json.loads(second.stdout)["idempotent_replay"] is True
+    assert "gflow: image saved to out/m1.png" in second.stderr
+    client.generate_image.assert_awaited_once()
+
+
+def test_proven_pre_submit_refusal_frees_the_key(runner: CliRunner, tmp_path: Path) -> None:
+    locked = _make_t2i_client()
+    locked.generate_image = AsyncMock(side_effect=ProfileLockedError("held by another gflow"))
+    args = [
+        "image",
+        "t2i",
+        "a cat",
+        "--out",
+        str(tmp_path / "out"),
+        "--idempotency-key",
+        KEY,
+    ]
+    with _t2i_running(locked, tmp_path):
+        refused = runner.invoke(main, args, catch_exceptions=False)
+
+    assert refused.exit_code == 11, refused.output
+    assert _rows() == []
+
+    client = _make_t2i_client(images=[_make_generated_image(media_name="m1")])
+    with _t2i_running(client, tmp_path):
+        accepted = runner.invoke(main, args, catch_exceptions=False)
+    assert accepted.exit_code == 0, accepted.output
+    client.generate_image.assert_awaited_once()
+
+
+def test_uncharged_unexpected_error_frees_the_key(tmp_path: Path) -> None:
+    def call() -> None:
+        async def boom() -> None:
+            exc = RuntimeError("refused before submit")
+            mark_uncharged(exc)
+            raise exc
+
+        run_with_handlers(boom, cli_command="image t2i")
+
+    with pytest.raises(SystemExit):
+        run_guarded(KEY, ("image", "t2i", "a cat"), call)
+    assert _rows() == []
+
+
+def test_an_interrupt_leaves_the_key_running(runner: CliRunner, tmp_path: Path) -> None:
+    args = ["image", "t2i", "a cat", "--out", str(tmp_path / "out"), "--idempotency-key", KEY]
+    with patch("gflow_cli.cli_image._resolve_profile", side_effect=KeyboardInterrupt()):
+        runner.invoke(main, args)
+    assert _rows()[0][2] == "running"
+
+    client = _make_t2i_client(images=[_make_generated_image(media_name="m1")])
+    with _t2i_running(client, tmp_path):
+        repeat = runner.invoke(main, args, catch_exceptions=False)
+    assert repeat.exit_code == 2, repeat.output
+    assert "did not record an outcome" in repeat.output
+    client.generate_image.assert_not_awaited()
+
+
+def test_prompt_abort_before_submit_frees_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("gflow_cli._cli_helpers._stdin_is_terminal", lambda: True)
+
+    def abort(*_args: object, **_kwargs: object) -> bool:
+        raise click.Abort()
+
+    monkeypatch.setattr("click.confirm", abort)
+
+    def call() -> None:
+        confirm_or_require_yes(
+            "Submit extend segments?",
+            action="submit extend segments",
+            yes=False,
+            is_json=False,
+        )
+
+    with pytest.raises(click.Abort):
+        run_guarded(KEY, ("video", "extend", UUID, "a cat"), call)
+    assert _rows() == []
+
+
+def test_unproven_abort_leaves_the_key_running() -> None:
+    def call() -> None:
+        raise click.Abort()
+
+    with pytest.raises(click.Abort):
+        run_guarded(KEY, ("image", "t2i", "a cat"), call)
+    assert _rows()[0][2] == "running"
 
 
 def test_same_key_with_another_request_is_refused(runner: CliRunner, tmp_path: Path) -> None:

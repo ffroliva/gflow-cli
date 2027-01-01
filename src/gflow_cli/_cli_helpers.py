@@ -571,7 +571,12 @@ def confirm_or_require_yes(prompt: str, *, action: str, yes: bool, is_json: bool
     if yes:
         return
     if _stdin_is_terminal():
-        click.confirm(prompt, abort=True, err=True)
+        try:
+            click.confirm(prompt, abort=True, err=True)
+        except click.Abort:
+            # The user declined at a prompt that runs before any submission.
+            _note_nothing_submitted()
+            raise
         return
     detail = f"--yes is required when running non-interactively to {action}."
     if is_json:
@@ -1457,6 +1462,13 @@ def run_bridged(ctx: click.Context, mode: click.Command, why: str) -> None:
         raise click.UsageError(msg, ctx=exc.ctx) from exc
 
 
+def _note_nothing_submitted() -> None:
+    """Tell an active idempotency guard the failure proves nothing was submitted."""
+    from gflow_cli import cli_idempotency  # noqa: PLC0415 - cli imports this module
+
+    cli_idempotency.note_nothing_submitted()
+
+
 def run_with_handlers(
     coro_factory: Callable[[], Coroutine[Any, Any, Any]],
     *,
@@ -1499,6 +1511,8 @@ def run_with_handlers(
     try:
         asyncio.run(coro_factory())
     except GFlowError as e:
+        if e.charged == "no":
+            _note_nothing_submitted()
         if as_json:
             emit_error_event(_logger, e, cli_command=cli_command)
             json_output.emit(json_output.error_payload(e))
@@ -1520,6 +1534,9 @@ def run_with_handlers(
         # call can parse, defeating the whole point of --json.
         raise
     except BaseException as e:
+        uncharged = is_marked_uncharged(e)
+        if uncharged:
+            _note_nothing_submitted()
         if as_json:
             emit_unhandled_event(_logger, e, cli_command=cli_command)
             debug_exc = e if get_settings().debug_traceback else None
@@ -1529,7 +1546,7 @@ def run_with_handlers(
                     exc=e,
                     incident_ref=getattr(e, "incident_ref", None),
                     warnings=getattr(e, "result_warnings", None),
-                    charged="no" if is_marked_uncharged(e) else "maybe",
+                    charged="no" if uncharged else "maybe",
                 )
             )
             sys.exit(1)

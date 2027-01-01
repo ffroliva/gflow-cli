@@ -4556,7 +4556,7 @@ gflow image t2i "a lighthouse" --out ./out --json --idempotency-key "$ATTEMPT_ID
 | failed | prints the recorded error and exits with its code (no retry); use a new key to try again |
 | still running, or its process stopped before recording | exits 2 `Idempotency Key In Use`; nothing is submitted again; check your Flow project, then use a new key if that attempt did not reach Flow |
 | another argument, profile or local file content | exits 2 `Idempotency Key Reused` |
-| refused before any submit (a bad argument, no profile, exit 2) | records nothing, so the key stays usable |
+| refused before any submit (a bad argument, no profile, a locked profile, not enough credits, exit 2 or an error marked `charged: no`) | records nothing, so the key stays usable |
 
 - **Same arguments means the same command.** Every option that reaches the command counts,
   including `--out` / `--out-file`, `--project`, `--json` and output format, plus the profile

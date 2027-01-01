@@ -9,8 +9,10 @@ A keyed call claims a row in the local catalog (``cli_idempotency``) before the 
 body runs. The row starts ``running``; a crash leaves it there, so a repeat is refused
 rather than silently resubmitted. When the command ends, the row records ``completed`` or
 ``failed`` with its exit code and captured stdout/stderr, which a repeat replays. A key is
-free again only when the call was refused before it could submit anything (a usage error or
-an exit 2 preflight refusal). The raw key is never stored: the row is keyed by its SHA-256.
+free again only when the call was refused before it could submit anything: a usage error
+(exit 2) or an error the CLI boundary knows submitted nothing (``GFlowError.charged ==
+"no"``, e.g. a locked profile, or an exception marked by ``nothing_submitted``). The raw
+key is never stored: the row is keyed by its SHA-256.
 
 Limits, shared with ``gflow request-key``: only the single-request generation commands
 (image t2i/i2i, video t2v/i2v/r2v/edit/extend and their generate bridges), one prompt (not
@@ -51,6 +53,7 @@ __all__ = [
     "clear",
     "idempotent_generation",
     "install_guards",
+    "note_nothing_submitted",
     "run_guarded",
 ]
 
@@ -62,6 +65,9 @@ _BRIDGE_PATHS = frozenset({"image generate", "video generate"})
 
 _ACTIVE_KEY: ContextVar[str | None] = ContextVar("gflow_idempotency_key", default=None)
 _ACTIVE_ARGV: ContextVar[tuple[str, ...]] = ContextVar("gflow_idempotency_argv", default=())
+_NOTHING_SUBMITTED: ContextVar[bool] = ContextVar(
+    "gflow_idempotency_nothing_submitted", default=False
+)
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -71,12 +77,26 @@ def activate(key: str | None, argv: list[str] | tuple[str, ...]) -> None:
     """Bind the invocation's ``--idempotency-key`` (or None) for the command callbacks."""
     _ACTIVE_KEY.set(key)
     _ACTIVE_ARGV.set(tuple(argv))
+    _NOTHING_SUBMITTED.set(False)
 
 
 def clear() -> None:
     """Forget the active key once the invocation ends."""
     _ACTIVE_KEY.set(None)
     _ACTIVE_ARGV.set(())
+    _NOTHING_SUBMITTED.set(False)
+
+
+def note_nothing_submitted() -> None:
+    """Tell the guard the call is failing with proof that nothing was submitted.
+
+    The CLI error boundaries call this when a refusal carries explicit pre-submit
+    evidence: a ``GFlowError`` with ``charged == "no"`` (e.g. a locked profile) or an
+    exception stamped by ``gflow_cli.errors.nothing_submitted``. The guard then discards
+    the claimed key instead of recording a failure, so a repeat may run once the refusal
+    clears. Without the mark only a usage error or exit 2 frees the key.
+    """
+    _NOTHING_SUBMITTED.set(True)
 
 
 def active_key() -> str | None:
@@ -269,13 +289,13 @@ def _replay(record: IdempotencyRecord) -> NoReturn:
             payload = {**parsed, "idempotent_replay": True}
     if payload is not None:
         json_output.emit(payload)
-    else:
-        if record.stdout:
-            sys.stdout.write(record.stdout)
-            sys.stdout.flush()
-        if record.stderr:
-            sys.stderr.write(record.stderr)
-            sys.stderr.flush()
+    elif record.stdout:
+        sys.stdout.write(record.stdout)
+        sys.stdout.flush()
+    if record.stderr:
+        sys.stderr.write(record.stderr)
+        sys.stderr.flush()
+    if payload is None:
         sys.stderr.write("gflow: idempotent replay; this key already ran, nothing was submitted.\n")
         sys.stderr.flush()
     sys.exit(record.exit_code if record.exit_code is not None else 0)
@@ -346,6 +366,7 @@ def _run_and_record(key_id: str, call: Callable[[], Any]) -> Any:
     status = "running"
     exit_code = 0
     settle = True
+    _NOTHING_SUBMITTED.set(False)
     out = _Tee(sys.stdout)
     err = _Tee(sys.stderr)
     try:
@@ -353,13 +374,31 @@ def _run_and_record(key_id: str, call: Callable[[], Any]) -> Any:
             call()
     except (SystemExit, click.exceptions.Exit) as exc:
         exit_code = _exit_code_of(exc)
-        status = _status_for_exit(exit_code)
+        status = "discard" if _NOTHING_SUBMITTED.get() else _status_for_exit(exit_code)
         raise
-    except (click.UsageError, NameRuleError, click.Abort, KeyboardInterrupt):
+    except (click.UsageError, NameRuleError):
         status = "discard"
         raise
+    except click.Abort:
+        # Click raises Abort from an interactive prompt; only a prompt that called
+        # note_nothing_submitted() proves nothing was submitted. Any other Abort is an
+        # unknown outcome and leaves the row running.
+        if _NOTHING_SUBMITTED.get():
+            status = "discard"
+        else:
+            settle = False
+        raise
+    except GFlowError as exc:
+        # A typed refusal raised outside run_with_handlers: charged "no" proves nothing
+        # was submitted; anything else is an unknown outcome.
+        if exc.charged == "no":
+            status = "discard"
+        else:
+            settle = False
+        raise
     except BaseException:
-        # Unknown outcome: leave the row running so a repeat is refused, never resubmitted.
+        # Unknown outcome, including an interrupt: leave the row running so a repeat is
+        # refused, never resubmitted.
         settle = False
         raise
     else:
