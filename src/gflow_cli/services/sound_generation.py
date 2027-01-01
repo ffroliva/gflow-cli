@@ -418,6 +418,18 @@ def _handle_flow_music_reuse(
         return _restore_and_maybe_recut(sound, path, gen, report, earlier, needs_recut=needs_recut)
     if has_remote:
         return _kept(sound, path, earlier)
+    if path.exists() or _earlier_provenance(earlier) is not None:
+        return None
+    return _recover_failed_flow_music(sound, path, gen, report, earlier)
+
+
+def _recover_failed_flow_music(
+    sound: Sound,
+    path: Path,
+    gen: SoundGenerator,
+    report: SoundReport,
+    earlier: dict[str, Any],
+) -> SoundOutcome | None:
     recoverable = _recoverable_failed_attempt(earlier)
     if recoverable is None:
         return None
@@ -426,7 +438,17 @@ def _handle_flow_music_reuse(
     remaining = attempts[:idx] + attempts[idx + 1 :]
     rec_full = _is_safe_sibling_file(attempt.get("full_file"))
     rec_path = path.parent / rec_full if rec_full else None
-    if rec_path is not None and rec_path.is_file():
+    expected_sha = attempt.get("full_sha256")
+    has_matching_file = (
+        rec_path is not None
+        and rec_path.is_file()
+        and (
+            not isinstance(expected_sha, str)
+            or not expected_sha
+            or _sha256(rec_path) == expected_sha
+        )
+    )
+    if rec_path is not None and has_matching_file:
         outcome = _recut_local_song(sound, path, rec_path, report, attempt)
     else:
         outcome = _restore_and_maybe_recut(sound, path, gen, report, attempt, needs_recut=True)

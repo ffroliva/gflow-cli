@@ -1544,6 +1544,95 @@ def test_flow_music_failed_complete_rename_stays_pending_and_resumes(
     assert [p["clip_id"] for p in m3["previous_songs"]] == ["c1"]
 
 
+def test_flow_music_recovery_skips_active_non_remote_song_and_checks_digest(
+    tmp_path: Path,
+) -> None:
+    wav_a = _make_tiny_wav(2.0, freq=220.0)
+    wav_b = _make_tiny_wav(2.0, freq=440.0)
+    gen = _FakeFlowMusicComplete(wav_b)
+    sounds_dir = tmp_path / "sounds"
+    sounds_dir.mkdir()
+    # 1) Active non-flow-music song exists -> must NOT recover a failed replacement over it.
+    (sounds_dir / "cue.mp3").write_bytes(b"active-audio")
+    manifest_path = sounds_dir / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "plan": "music.toml",
+                "sounds": {
+                    "cue": {
+                        "id": "cue",
+                        "file": "cue.mp3",
+                        "status": "failed",
+                        "source": "elevenlabs",
+                        "prompt": "old",
+                        "licence": "terms",
+                        "attribution": "",
+                        "cost": {"amount": 20, "unit": "credits"},
+                        "requested_seconds": 1.0,
+                        "delivered_seconds": 1.0,
+                        "public_url": None,
+                        "failed_attempts": [
+                            {
+                                "source": "flow-music",
+                                "clip_id": "c2",
+                                "audio_url": "https://media.flowmusic.app/clips/c2.wav",
+                                "full_file": "cue.full.wav",
+                                "full_sha256": hashlib.sha256(wav_b).hexdigest(),
+                            }
+                        ],
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0)
+    r1 = generate_sounds(plan, generator=gen)
+    assert _statuses(r1) == {"cue": "kept"}
+    assert (sounds_dir / "cue.mp3").read_bytes() == b"active-audio"
+    assert gen.restored == []
+
+    # 2) No active song, but cue.full.wav holds wrong bytes -> restores instead of reusing.
+    (sounds_dir / "cue.mp3").unlink()
+    (sounds_dir / "cue.full.wav").write_bytes(wav_a)
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "plan": "music.toml",
+                "sounds": {
+                    "cue": {
+                        "id": "cue",
+                        "file": "cue.mp3",
+                        "status": "failed",
+                        "failed_attempts": [
+                            {
+                                "source": "flow-music",
+                                "prompt": "felt piano",
+                                "licence": "terms",
+                                "attribution": "",
+                                "cost": None,
+                                "requested_seconds": 1.0,
+                                "delivered_seconds": 0.0,
+                                "public_url": "https://media.flowmusic.app/clips/c2.wav",
+                                "clip_id": "c2",
+                                "audio_url": "https://media.flowmusic.app/clips/c2.wav",
+                                "full_file": "cue.full.wav",
+                                "full_sha256": hashlib.sha256(wav_b).hexdigest(),
+                            }
+                        ],
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    r2 = generate_sounds(plan, generator=gen)
+    assert _statuses(r2) == {"cue": "kept"}
+    assert gen.restored == ["cue"]
+    assert (sounds_dir / "cue.full.wav").read_bytes() == wav_b
+
+
 def test_flow_music_interrupted_force_settlement_preserves_previous_songs(
     tmp_path: Path,
 ) -> None:
