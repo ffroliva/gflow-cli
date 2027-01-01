@@ -95,13 +95,33 @@ exclusively, so the direct read cannot open it. gflow does not work around that 
 falls back to the browser read (reason `store_unreadable`), which then reports the profile as
 in use (`ProfileLockedError`, exit 11) as before. Linux is unmeasured.
 
+**The direct read works for about two hours after the last browser visit** (Windows, two
+accounts, 2026-12-31 to 2027-01-01, `scripts/dev/spike_session_window.py`). The profile stays
+signed in after that; only the read outside Chrome is refused, and gflow falls back to the browser.
+The time is the age of `__Secure-1PSIDTS`, which Chrome rewrites when it visits Google on that
+profile; direct reads do not extend it.
+
+| Account | Last accepted | First refused |
+|---|---|---|
+| B | 115.4 min | 120.4 min, and again at 125.4 min |
+| A | 106.4 min | not reached: a browser opened the profile and restarted the time |
+
+The refusal is the signed-out app page, or HTTP 401 for a request that reuses an earlier page
+token. A browser balance read on account B still worked and made the direct read work again. An
+[earlier direct create](docs/superpowers/spikes/2026-12-05-direct-create-second-account.md) was refused
+at 152.5 minutes, which agrees.
+
+**The page's `at` token did not expire before the cookies.** On account A, a token fetched at the
+start was still accepted 160 minutes later, after browser visits had renewed the cookies. A
+made-up token is refused with HTTP 400 while the cookies are good, and with 401 once they are not.
+
 **Not measured yet:**
 
-- How long a copied session stays accepted beyond the measured minutes, and whether dropping
-  the re-minted `*SIDCC` cookies over many reads eventually makes Google ask for a re-sign-in.
-- How long a fetched `at` token stays valid inside a long-running process
-  ([#1222](https://github.com/ffroliva/gflow-cli/issues/1222)). A stale one is expected to
-  be refused (HTTP 400) and to fall back to the browser read; that path is tested offline only.
+- Whether dropping the re-minted `*SIDCC` cookies over many reads eventually makes Google ask
+  for a re-sign-in.
+- Whether an `at` token survives a new Flow build, and how long it lasts beyond 160 minutes
+  ([#1222](https://github.com/ffroliva/gflow-cli/issues/1222)). Flow's build did not change
+  during the runs, and no expired token was seen: the HTTP 400 above is for a made-up one.
 - A profile written by a Chrome build that uses app-bound (`v20`) cookie encryption. None was
   present on the measured profile; such a profile is expected to fail to decrypt and fall back,
   but that is not measured.
