@@ -11,6 +11,7 @@ question or tell us what you see on your account. To get the next one by e-mail,
 
 | Date | Announcement | In short |
 |---|---|---|
+| 2027-01-01 | [Happy New Year! gflow-cli 0.126.0: songs with Lyria 4, and 2.7K stars](https://github.com/ffroliva/gflow-cli/discussions/2386) | Flow Music songs are made with Lyria 4. Watch the New Year film, whose song was made with this release, and make a song of your own in four steps. |
 | 2026-12-31 | [Watch the gflow 0.125 film, and make your own talking character](https://github.com/ffroliva/gflow-cli/discussions/2377) | A short film made in Google Flow with gflow-cli, and the five commands to make a talking character of your own. |
 | 2026-12-30 | [gflow-cli 0.125.0: Flow folders, repeat-safe requests, guided setup](https://github.com/ffroliva/gflow-cli/discussions/2375) | Images go into a Flow folder and the same folder on your disk. An MCP client can repeat an image request without a second result. `gflow setup` walks you through the first run. |
 | 2026-12-27 | [gflow-cli 0.124.0: ElevenLabs voices, MCP tasks, safer error messages](https://github.com/ffroliva/gflow-cli/discussions/2323) | **Security fix, please update:** versions before 0.124.0 can leave signed links and tokens in error messages, logs and debug files ([advisory](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-7g97-pfw8-q5c4)). Also new: ElevenLabs voices and MCP tasks. |
