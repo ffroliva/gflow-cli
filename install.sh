@@ -169,13 +169,28 @@ EOF
 }
 
 upgrade_hint() {
-  if [ -z "$UV_VERSION_SPEC" ]; then
-    printf 'uv tool upgrade gflow-cli'
-  elif [ -z "$UV_EXTRAS" ]; then
-    printf 'uv tool install gflow-cli@latest'
+  if is_exact_pin "$UV_VERSION_SPEC"; then
+    if [ -z "$UV_EXTRAS" ]; then
+      printf 'uv tool install gflow-cli@latest'
+    else
+      printf 'uv tool install "gflow-cli[%s]@latest"' "$(printf '%s' "$UV_EXTRAS" | tr -d ' ')"
+    fi
   else
-    printf 'uv tool install "gflow-cli[%s]@latest"' "$(printf '%s' "$UV_EXTRAS" | tr -d ' ')"
+    printf 'uv tool upgrade gflow-cli'
   fi
+}
+
+# `uv tool upgrade` still moves a range-constrained tool to a newer release, so only an exact `==` pin
+# makes the upgrade futile and warrants the reinstall command.
+is_exact_pin() {
+  case "$1" in
+    ==?*) ;;
+    *) return 1 ;;
+  esac
+  case "${1#==}" in
+    *[!0-9A-Za-z.+_-]*|'') return 1 ;;
+  esac
+  return 0
 }
 
 verify_launcher() {
@@ -225,7 +240,7 @@ if PATH="$CHILD_PATH" "$UV_GFLOW" setup --help >/dev/null 2>&1; then
   [ "$WAS_EXISTING" -eq 1 ] && printf 'gflow-cli is already installed via uv (update anytime with: gflow update)\n'
 elif [ "$?" -ne 2 ]; then die "Setup check failed. Inspect gflow config list --show-origin before retrying."
 elif [ "$WAS_EXISTING" -eq 0 ]; then die "Installed gflow does not support 'gflow setup'. Try: $(upgrade_hint)"
-elif [ -n "$UV_VERSION_SPEC" ]; then
+elif is_exact_pin "$UV_VERSION_SPEC"; then
   die "Installed gflow-cli is pinned to $UV_VERSION_SPEC, so 'gflow setup' is unavailable. Remove the pin and reinstall: $(upgrade_hint)"
 elif is_interactive; then
   printf "Installed gflow-cli lacks 'gflow setup'. Upgrade with 'uv tool upgrade gflow-cli'? [y/N]: "

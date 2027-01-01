@@ -74,8 +74,10 @@ try {
         if ($specLine -match '\[required: ([^\]]+)\]') { $gflowSpec = $Matches[1] }
         if ($specLine -match '\[extras: ([^\]]+)\]') { $gflowExtras = ($Matches[1] -replace '\s*,\s*', ',') }
     }
+    # Only an exact `==` pin makes `uv tool upgrade` futile; a range can still upgrade to a setup-capable release.
+    $gflowPinned = $gflowSpec -match '^==[^,*<>=~!\s]+$'
     function Get-UpgradeCommand {
-        if ($gflowSpec) {
+        if ($gflowPinned) {
             if ($gflowExtras) { return ('uv tool install "gflow-cli[' + $gflowExtras + ']@latest"') }
             return 'uv tool install gflow-cli@latest'
         }
@@ -97,7 +99,7 @@ try {
     Invoke-SetupCheck
     if ($LASTEXITCODE -ne 0) {
         if ($LASTEXITCODE -ne 2) { throw 'Setup check failed. Inspect gflow config list --show-origin before retrying.' }
-        if ($gflowSpec) { throw "gflow-cli is pinned to $gflowSpec, so 'gflow setup' is unavailable. Remove the pin and reinstall: $(Get-UpgradeCommand)" }
+        if ($gflowPinned) { throw "gflow-cli is pinned to $gflowSpec, so 'gflow setup' is unavailable. Remove the pin and reinstall: $(Get-UpgradeCommand)" }
         if (!$hasUvTool -or !$interactive -or (Read-Host 'Upgrade with uv tool upgrade gflow-cli? [y/N]') -notmatch '^(y|yes)$') {
             throw 'Setup unavailable. Run uv tool upgrade gflow-cli and retry.'
         }

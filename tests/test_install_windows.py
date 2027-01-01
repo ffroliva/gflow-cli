@@ -36,9 +36,10 @@ def _run_installer(
     bindir.mkdir()
     calls = tmp_path / "calls.txt"
     uv = tmp_path / "uv.cmd"
-    list_line = "gflow-cli v1.0.0"
+    version = "0.123.0" if pinned_spec else "1.0.0"
+    list_line = f"gflow-cli v{version}"
     if pinned_spec:
-        list_line = f"gflow-cli v0.123.0 [required: {pinned_spec}]"
+        list_line += f" [required: {pinned_spec}]"
         if extras:
             list_line += f" [extras: {extras}]"
     uv.write_text(
@@ -56,7 +57,7 @@ def _run_installer(
     gflow.write_text(
         "@echo off\r\n"
         'echo gflow %*>>"%INSTALL_CALLS%"\r\n'
-        'if "%1"=="--version" echo gflow 1.0.0\r\n'
+        f'if "%1"=="--version" echo gflow {version}\r\n'
         # Like the real CLI, explain a refusal on stderr: Windows PowerShell 5.1 can throw on it.
         + ('if "%1 %2"=="setup --help" echo Error: refused 1>&2\r\n' if help_exit else "")
         + f'if "%1 %2"=="setup --help" exit /b {help_exit}\r\n'
@@ -175,6 +176,20 @@ def test_pinned_uv_tool_gives_pin_and_reinstall_command(
     assert expected_command in combined
     calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
     assert not any(line.startswith("uv tool upgrade") for line in calls)
+
+
+def test_range_constraint_keeps_upgrade_guidance(powershell: str, tmp_path: Path) -> None:
+    result = _run_installer(
+        tmp_path,
+        powershell,
+        installed=True,
+        help_exit=2,
+        pinned_spec=">=0.100",
+    )
+    assert result.returncode == 11
+    combined = result.stdout + result.stderr
+    assert "uv tool upgrade gflow-cli" in combined
+    assert "install gflow-cli@latest" not in combined
 
 
 def test_uv_stderr_survives_when_caller_redirects_error_output(

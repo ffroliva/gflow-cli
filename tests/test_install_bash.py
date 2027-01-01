@@ -794,6 +794,38 @@ def test_pinned_uv_tool_without_setup_names_pin_and_reinstall_command(
     assert "tool upgrade" not in uv_log.read_text(encoding="utf-8")
 
 
+def test_range_constraint_without_setup_keeps_upgrade_guidance(tmp_path: Path) -> None:
+    """A range constraint can still upgrade to a setup-capable release, so it gets the hint."""
+    fake_uv_bin = tmp_path / "uv_bin"
+    tool_bin = tmp_path / "tool_bin"
+    uv_log = tmp_path / "uv.log"
+    gflow_log = tmp_path / "gflow.log"
+
+    _make_fake_uv(
+        fake_uv_bin / "uv",
+        tool_bin,
+        uv_log,
+        gflow_log,
+        installed=True,
+        required_spec=">=0.100",
+    )
+    _write_exec(
+        tool_bin / "gflow",
+        _make_fake_gflow_script(gflow_log, has_setup=False, version_rc=0),
+    )
+
+    res = _run_installer(
+        tmp_path,
+        ["--non-interactive"],
+        path_prefix=[fake_uv_bin, tool_bin],
+    )
+    assert res.returncode == 11
+    combined = res.stdout + res.stderr
+    assert "uv tool upgrade gflow-cli" in combined
+    assert "install gflow-cli@latest" not in combined
+    assert "tool upgrade" not in uv_log.read_text(encoding="utf-8")
+
+
 def test_broken_uv_tool_missing_launcher_gives_repair_guidance_exits_11(tmp_path: Path) -> None:
     """When ``uv tool list`` owns ``gflow-cli`` but launcher is missing, exit 11 with guidance."""
     fake_uv_bin = tmp_path / "uv_bin"
