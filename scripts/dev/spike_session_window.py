@@ -62,6 +62,7 @@ from gflow_cli.api.dto import CreditsInfo  # noqa: E402
 from gflow_cli.api.transports.batchexecute import parse_frames  # noqa: E402
 from gflow_cli.auth.cookies import CookieStoreUnreadable, read_cookies_for  # noqa: E402
 from gflow_cli.errors import GFlowError  # noqa: E402
+from gflow_cli.paths import get_cookies_path  # noqa: E402
 
 CHROME_EPOCH_S = 11_644_473_600
 FINE_FROM_MIN = 90  # the 2026-11 runs put the edge past this age
@@ -70,7 +71,7 @@ REFUSALS = {"signed_out_shell", "http_401", "redirect", "401"}
 
 def psidts_updated(pdir: Path) -> float:
     """When Chrome last wrote `__Secure-1PSIDTS`, as a Unix time (metadata only)."""
-    db = (pdir / "Default" / "Network" / "Cookies").as_posix()
+    db = get_cookies_path(pdir).as_posix()
     with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)) as con:
         row = con.execute(
             "select last_update_utc from cookies"

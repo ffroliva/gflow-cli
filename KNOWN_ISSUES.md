@@ -101,10 +101,10 @@ signed in after that; only the read outside Chrome is refused, and gflow falls b
 The time is the age of `__Secure-1PSIDTS`, which Chrome rewrites when it visits Google on that
 profile; direct reads do not extend it.
 
-| | Last accepted | First refused |
+| Account | Last accepted | First refused |
 |---|---|---|
-| Account B | 115.4 min | 120.4 min, and again at 125.4 min |
-| Account A | 106.4 min | not reached: a browser opened the profile and restarted the time |
+| B | 115.4 min | 120.4 min, and again at 125.4 min |
+| A | 106.4 min | not reached: a browser opened the profile and restarted the time |
 
 The refusal is the signed-out app page, or HTTP 401 for a request that reuses an earlier page
 token. A browser balance read on account B still worked and made the direct read work again. An
