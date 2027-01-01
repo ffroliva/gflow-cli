@@ -6,6 +6,16 @@
 
 ## Current release
 
+**v0.126.0 — beta.** Flow Music songs are made with Lyria 4, and the weekly telemetry report names where two broad exit codes come from.
+
+**Changed.**
+- **`gflow audio generate` and MCP `gflow_generate_audio` make Flow Music songs with Lyria 4** (#2376), at the same 5 Flow Music credits a song. A song is no longer than about 5 minutes; a longer request is looped. A cost gflow cannot confirm is reported as unknown.
+- **The weekly telemetry report shows where exits 11 and 23 are raised**, as code names only (exception classes, gflow-cli functions and, where relevant, a third-party package). Queued jobs, multi-prompt batches, and some start-up, `--json` and MCP failures are not covered yet.
+
+Full ledger: [LIVE_VERIFICATION_v0.126.0](LIVE_VERIFICATION_v0.126.0.md).
+
+<details><summary>v0.125.0 — Flow collections, guided setup, repeatable MCP requests</summary>
+
 **v0.125.0 — beta.** Flow collections that local folders follow, a guided installer, and MCP requests that can be repeated without generating twice.
 
 **Security.**
@@ -26,6 +36,8 @@
 - **`--duration` and the output count on right-to-left Flow pages** (#2333): the settings only; a finished video is not measured, so #2333 stays open.
 
 Full ledger: [LIVE_VERIFICATION_v0.125.0](LIVE_VERIFICATION_v0.125.0.md).
+
+</details>
 
 <details><summary>v0.124.0 — ElevenLabs narration and MCP tasks</summary>
 
@@ -1534,6 +1546,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Flow Music songs with Lyria 4; the source of exits 11 and 23 in the telemetry report | ✅ done (v0.126.0) |
 | Flow collections with matching local folders; guided installers and `gflow setup`; repeatable MCP requests; `nano3` over direct HTTP at five aspect ratios | ✅ done (v0.125.0) |
 | ElevenLabs text-to-speech with a credit limit; MCP tasks for clients that declare the extension; signed links and tokens removed from more diagnostic text | ✅ done (v0.124.0) |
 | Security and fix release: request headers and links kept out of the browser engine's errors; refusal reasons for downloads; no advice to generate again after a refused download; uncaptioned `video i2v` frames; `nano3` with 2 to 5 references over direct HTTP | ✅ done (v0.123.0) |

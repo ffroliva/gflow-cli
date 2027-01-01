@@ -47,7 +47,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -552,9 +552,15 @@ async def _download_menu(
 
 
 def skip_if_refused_and_scale_disabled(
-    error: object, env: Mapping[str, str], project_id: str, media_id: str, scale: str
+    error: object,
+    env: Mapping[str, str],
+    project_id: str,
+    media_id: str,
+    scale: str,
+    *,
+    alternatives: Iterable[tuple[str, str]] = (),
 ) -> None:
-    """Skip a video upscale refused as unusual activity whose menu lists ``scale`` disabled.
+    """Skip a refusal only if every candidate menu explicitly disables ``scale``.
 
     Flow answers an export the account is not offered with its plan refusal on some runs and
     with ``UNUSUAL_ACTIVITY`` on others (#559), so the refusal alone proves nothing. The
@@ -569,16 +575,15 @@ def skip_if_refused_and_scale_disabled(
     from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
     from gflow_cli.api.transports.migrated_upscale import menu_token_pattern
 
-    if UNUSUAL_ACTIVITY_REASON not in str(problem.get("detail", "")):
+    reason = rf"\b{re.escape(UNUSUAL_ACTIVITY_REASON)}\b"
+    if not re.search(reason, str(problem.get("detail", ""))):
         return  # a plain 403 has the same type
 
     token = menu_token_pattern(scale)
-    items = asyncio.run(_download_menu(env, project_id, media_id))
-    if all(disabled for _, disabled in items):
-        return  # nothing enabled: the clip is still loading, which says nothing of the plan
-    for label, disabled in items:
-        if disabled and token.search(label):
-            pytest.skip(
-                f"Flow's download menu lists {scale} disabled for clip {media_id[:8]} "
-                f"on this account: {label}"
-            )
+    for project, media in ((project_id, media_id), *alternatives):
+        items = asyncio.run(_download_menu(env, project, media))
+        if all(disabled for _, disabled in items):
+            return  # nothing enabled: the clip is still loading
+        if {disabled for label, disabled in items if token.search(label)} != {True}:
+            return  # absent, offered, or conflicting entries
+    pytest.skip(f"Flow's download menu lists {scale} disabled for every candidate clip")

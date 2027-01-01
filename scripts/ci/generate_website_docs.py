@@ -47,6 +47,7 @@ _GITHUB_REPO = "https://github.com/ffroliva/gflow-cli"
 # difference never mattered on a case-insensitive dev box) but the site's is a
 # distinct intro page.
 WEBSITE_ONLY = {
+    "announcements.md",
     "index.md",
     "agents.md",
     "installation.md",

@@ -3,13 +3,22 @@
 Measured in docs/superpowers/spikes/2026-12-06-flow-music-generation-wire.md and
 docs/superpowers/spikes/2026-12-06-flow-music-open-questions.md:
 
-- Direct ``POST /__api/producer/tool-call`` with ``audio__create_song`` skips the LLM
-  chat agent and sends the sound prompt unchanged.
 - One song debits 60 tokens (5 Flow Music credits), measured by before/after reads of
   ``GET /__api/billing/credits``.
-- Flow Music does not enforce exact clip durations; delivered clips are trimmed or looped
-  to ``sound.seconds`` and encoded as MP3, recording both ``requested_seconds`` and
-  ``delivered_seconds``.
+
+Measured for Lyria 4 (#2376, 2026-12-31, scripts/dev/spike_flow_music_lyria4.py):
+
+- The site makes a Lyria 4 song with two ``POST /__api/producer/tool-call`` requests in one
+  conversation: ``lyria__write_song_plan`` (free; Flow Music rewrites the prompt into a plan),
+  then ``lyria__generate_song``. ``audio__create_song`` accepts any ``selected_model``, even one
+  that does not exist, so that field alone does not choose the model.
+- The same 60 tokens are debited, but 6 to 17 seconds after the song's result arrives (six songs
+  timed). Two of 37 songs were delivered and not debited minutes later: the cost stays unknown.
+- A failed tool call ends its stream with ``event: error`` and one generic message.
+- Flow Music treats the length as a hint: 0:01 gave 15 s, 1:00 gave 59 s, 3:00 gave 174 s. The
+  plan therefore asks for 5 % more, though one 5:15 request gave 208 s. Songs end at about 307 s,
+  also for 10:30. Delivered clips are trimmed or looped to ``sound.seconds`` and encoded as MP3,
+  recording both ``requested_seconds`` and ``delivered_seconds``.
 - Clips are served from an unlisted public bucket URL by default, so ``allow_public_clips``
   (CLI ``--allow-public-clips`` / MCP ``allow_public_clips=true``) is required pre-submit.
 """
@@ -47,23 +56,29 @@ from gflow_cli.errors import (
     RateLimitError,
     TransportTimeoutError,
 )
+from gflow_cli.redaction import redact_sensitive_text
 from gflow_cli.services.sound_generators._audio_fit import (
     fit_audio_to_mp3,
     require_audio_transcoder,
 )
 from gflow_cli.services.sound_plan import Cost, Provenance, Sound
-from gflow_cli.services.speech_ports import GeneratedSound
+from gflow_cli.services.speech_ports import GeneratedSound, GenerationStoppedError
 
-_LYRICS_NAMESPACE = uuid.UUID("b8f9e3a1-7c2d-4f5e-9a8b-1c3d5e7f9a2b")
 _EXPECTED_CREDITS_PER_SONG = 5
 _TOKENS_PER_CREDIT = 12
+_SSE_EVENT = "event:"
 _SSE_NEWLINE = re.compile(r"\r\n|\r|\n")  # not splitlines(): JSON data may hold U+2028
 _ACCEPTED_HINT = (
     "Flow Music may have accepted this song. Check www.flowmusic.app before running it again: "
     "a re-run can bill twice."
 )
 _MIN_SECONDS, _MAX_SECONDS = 0.5, 600.0
-_SELECTED_MODEL = "Lyria 3.5"
+_SELECTED_MODEL = "Lyria 4"  # the site's default in GET /__api/models, 2026-12-31
+_PLAN_TOOL = "lyria__write_song_plan"
+_SONG_TOOL = "lyria__generate_song"
+_LENGTH_MARGIN = 1.05  # songs came back up to 3.2 % short; a longer one is trimmed
+_DEBIT_WAIT_S = 30.0  # the debit was measured up to 17 s late
+_DEBIT_READ_TIMEOUT_S = 10.0
 _LICENCE = (
     "Google Terms of Service and Generative AI Prohibited Use Policy "
     "(no Google ownership claim; user responsible for lawful use and third-party rights)"
@@ -78,7 +93,7 @@ _LOGIN_HINT = "Run `gflow auth login --music` to sign in or refresh your Flow Mu
 
 @dataclass(frozen=True)
 class FlowMusicSoundGenerator:
-    """Generate instrumental cues via www.flowmusic.app's direct ``audio__create_song`` tool."""
+    """Generate instrumental cues via www.flowmusic.app's direct Lyria 4 tools."""
 
     profile: str | None = None
     profile_dir: Path | None = None
@@ -87,6 +102,7 @@ class FlowMusicSoundGenerator:
     poll_interval_s: float = 5.0
     poll_timeout_s: float = 420.0
     sleep: Callable[[float], None] = field(default=time.sleep, repr=False)
+    should_stop: Callable[[], bool] = field(default=lambda: False, repr=False)
 
     def check(self, sound: Sound) -> None:
         if not _MIN_SECONDS <= sound.seconds <= _MAX_SECONDS:
@@ -118,25 +134,28 @@ class FlowMusicSoundGenerator:
     def generate(self, sound: Sound) -> GeneratedSound:
         self.check(sound)
         pdir = self._resolved_profile_dir()
-        # One token has to outlast the three polls after the submit: a 401 there loses a paid clip.
+        # One token has to outlast the plan and the three polls after the submit: a 401 there
+        # loses a paid clip.
         session = ensure_valid_music_session(
-            pdir, transport=self.transport, skew_s=int(3 * self.poll_timeout_s)
+            pdir, transport=self.transport, skew_s=int(4 * self.poll_timeout_s)
         )
         session, tokens_before = self._preflight_balance(pdir, session)
-        body = _tool_call_body(sound)
         with _api_client(session, self.transport) as client:
-            job_id = self._submit_tool_call(client, body)
+            plan_id, conversation_id = self._write_song_plan(client, sound)
+            if self.should_stop():  # the plan was free; the next request is not
+                raise GenerationStoppedError
+            body = _tool_call_body(_SONG_TOOL, {"song_plan_id": plan_id, "prompt_strength": 1})
+            body["conversation_id"] = conversation_id
+            job_id = self._submit_tool_call(client, body, charged="maybe")
             clip_urls: list[str] = []
             with _after_submit(job_id, clip_urls):
-                ret = self._follow_stream(client, job_id)
+                ret, _ = self._follow_stream(client, job_id, _SONG_TOOL, charged="maybe")
                 op_id, clip_id = _extract_job_ids(ret)
                 self._wait_for_operation(client, op_id)
                 audio_url = self._wait_for_clip_url(client, clip_id)
                 clip_urls.append(audio_url)
                 raw_audio = self._download_public_audio(audio_url)
-                tokens_after = _read_tokens_best_effort(client)
                 mp3_bytes, delivered_seconds = fit_audio_to_mp3(raw_audio, sound.seconds)
-        cost = _compute_cost(tokens_before, tokens_after)
         return GeneratedSound(
             mp3_bytes,
             Provenance(
@@ -144,11 +163,12 @@ class FlowMusicSoundGenerator:
                 prompt=sound.prompt,
                 licence=_LICENCE,
                 attribution="",
-                cost=cost,
+                cost=None,  # debited seconds later: see settle_cost
                 requested_seconds=sound.seconds,
                 delivered_seconds=delivered_seconds,
                 public_url=audio_url,
             ),
+            settle_cost=lambda: self._settled_cost(session, tokens_before),
         )
 
     def _resolved_profile_dir(self) -> Path:
@@ -191,36 +211,74 @@ class FlowMusicSoundGenerator:
             )
         return session, tokens
 
-    def _submit_tool_call(self, client: httpx.Client, body: dict[str, Any]) -> str:
+    def _write_song_plan(self, client: httpx.Client, sound: Sound) -> tuple[str, str]:
+        """The plan's id and its conversation. Writing a plan is free."""
+        body = _tool_call_body(_PLAN_TOOL, _song_plan_args(sound))
+        job_id = self._submit_tool_call(client, body, charged="no")
+        ret, conversation_id = self._follow_stream(client, job_id, _PLAN_TOOL, charged="no")
+        plan_id = ret.get("song_plan_id")
+        if not isinstance(plan_id, str) or not plan_id:
+            raise ConfigurationError(
+                "Flow Music wrote no song plan for this prompt.",
+                charged="no",
+                remediation_hint="Adjust the prompt and run the plan again.",
+            )
+        if conversation_id is None:
+            raise ConfigurationError(
+                "Flow Music's song plan named no conversation to make the song in.",
+                charged="no",
+                remediation_hint="Run the plan again.",
+            )
+        return plan_id, conversation_id
+
+    def _settled_cost(self, session: FlowMusicSession, tokens_before: int | None) -> Cost | None:
+        """The song's cost, once Flow Music has debited it; ``None`` if it never shows."""
+        if tokens_before is None:
+            return None
+        deadline = time.monotonic() + _DEBIT_WAIT_S
+        with _api_client(session, self.transport) as client:
+            client.timeout = httpx.Timeout(_DEBIT_READ_TIMEOUT_S)
+            while True:
+                cost = _compute_cost(tokens_before, _read_tokens_best_effort(client))
+                if cost is not None or time.monotonic() >= deadline:
+                    return cost
+                self.sleep(self.poll_interval_s)
+
+    def _submit_tool_call(
+        self, client: httpx.Client, body: dict[str, Any], *, charged: Charged
+    ) -> str:
         """The job id. A failure that cannot claim "no" may follow an accepted job."""
         try:
-            return self._post_tool_call(client, body)
+            return self._post_tool_call(client, body, charged)
         except GFlowError as exc:
             if exc.charged != "no":
                 mark_possibly_billed(exc)
                 exc.remediation = _ACCEPTED_HINT
             raise
 
-    def _post_tool_call(self, client: httpx.Client, body: dict[str, Any]) -> str:
+    def _post_tool_call(self, client: httpx.Client, body: dict[str, Any], charged: Charged) -> str:
         reply = _send(
             lambda: client.post(f"{FLOW_MUSIC_SITE}/__api/producer/tool-call", json=body),
             action="submitting Flow Music generation",
-            charged_on_error="maybe",
+            charged_on_error=charged,
         )
         # A 4xx refused the job; a redirect or 5xx may have accepted it.
         refused = 400 <= reply.status_code < 500
-        _check_status(reply, charged="no" if refused else "maybe")
-        data = _json_dict(reply, charged="maybe")
+        _check_status(reply, charged="no" if refused else charged)
+        data = _json_dict(reply, charged=charged)
         job_id = data.get("job_id")
         if not isinstance(job_id, str) or not job_id:
             raise ConfigurationError(
                 "Flow Music tool-call reply did not contain a job_id.",
-                charged="maybe",
+                charged=charged,
                 remediation_hint="Check www.flowmusic.app before retrying.",
             )
         return job_id
 
-    def _follow_stream(self, client: httpx.Client, job_id: str) -> dict[str, Any]:
+    def _follow_stream(
+        self, client: httpx.Client, job_id: str, tool_name: str, *, charged: Charged
+    ) -> tuple[dict[str, Any], str | None]:
+        """The tool's result and the id of the conversation it ran in."""
         lines: list[str] = []
         deadline = time.monotonic() + self.poll_timeout_s
         try:
@@ -229,12 +287,12 @@ class FlowMusicSoundGenerator:
                 f"{FLOW_MUSIC_SITE}/__api/messages/{job_id}/stream",
                 params={"last_id": "0", "tool_progress": "true"},
             ) as reply:
-                _check_status(reply, charged="maybe")
+                _check_status(reply, charged=charged)
                 current_event = ""
                 for line in _lines_until(reply, deadline):
                     lines.append(line)
-                    if line.startswith("event:"):
-                        current_event = line[6:].strip()
+                    if line.startswith(_SSE_EVENT):
+                        current_event = line.removeprefix(_SSE_EVENT).strip()
                     if current_event == "final" and line == "":
                         break
         except (ConfigurationError, NetworkError, ProviderCreditsError, RateLimitError):
@@ -242,23 +300,26 @@ class FlowMusicSoundGenerator:
         except httpx.TimeoutException as exc:
             raise TransportTimeoutError(
                 "Flow Music event stream timed out.",
-                charged="maybe",
+                charged=charged,
                 remediation_hint="Check www.flowmusic.app before retrying.",
             ) from exc
         except httpx.HTTPError as exc:
             raise NetworkError(
                 "Flow Music event stream was interrupted.",
-                charged="maybe",
+                charged=charged,
                 remediation_hint="Check connectivity and www.flowmusic.app before retrying.",
             ) from exc
-        ret = extract_song_tool_return(parse_sse_parts(lines))
+        ret = extract_tool_return(parse_sse_parts(lines), tool_name)
         if ret is None:
+            said = redact_sensitive_text(_event_field(lines, "error", "message") or "")
+            said = "".join(c if c.isprintable() else " " for c in said[:200])
             raise ConfigurationError(
-                "Flow Music event stream ended without an audio__create_song result.",
-                charged="maybe",
+                f"Flow Music event stream ended without a {tool_name} result."
+                + (f" Flow Music reported: {said}" if said else ""),
+                charged=charged,
                 remediation_hint="Check www.flowmusic.app before retrying.",
             )
-        return ret
+        return ret, _event_field(lines, "conversation_id", "id")
 
     def _wait_for_operation(self, client: httpx.Client, operation_id: str) -> None:
         deadline = time.monotonic() + self.poll_timeout_s
@@ -411,28 +472,29 @@ def _api_client(session: FlowMusicSession, transport: httpx.BaseTransport | None
     )
 
 
-def _tool_call_body(sound: Sound) -> dict[str, Any]:
-    whole = max(1, round(sound.seconds))
-    minutes, secs = divmod(whole, 60)
-    lyrics = f"[Instrumental]\n[End - {minutes}:{secs:02d}]"
-    lyrics_id = str(uuid.uuid5(_LYRICS_NAMESPACE, lyrics))
+def _song_plan_args(sound: Sound) -> dict[str, Any]:
+    """The plan request as the site's own compose form words it for Lyria 4 (2026-12-31)."""
+    minutes, secs = divmod(math.ceil(sound.seconds * _LENGTH_MARGIN), 60)
+    return {
+        "user_intent": f"{sound.prompt}, length {minutes}:{secs:02d}, instrumental, no vocals",
+        "reference_clip_ids": [],
+        "region_edits": [],
+        "title": sound.id,
+    }
+
+
+def _tool_call_body(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
     return {
         "part": {
-            "tool_name": "audio__create_song",
-            "args": {
-                "sound_prompt": sound.prompt,
-                "lyrics_id": lyrics_id,
-                "title": sound.id,
-                "seed": None,
-                "image_id": None,
-            },
+            "tool_name": tool_name,
+            "args": args,
             "part_kind": "tool-call",
             "tool_call_id": str(uuid.uuid4()),
         },
         "client_context": {
             "song_queue": [],
             "selected_model": _SELECTED_MODEL,
-            "lyrics_id_map": {lyrics_id: lyrics},
+            "lyrics_id_map": {},
             "ghostwriter_version": "standard",
             "onboarding_variant": None,
             "client_platform": "web",
@@ -449,8 +511,8 @@ def parse_sse_parts(lines: list[str]) -> list[dict[str, Any]]:
         line = raw_line.rstrip("\r")
         if line.startswith((":", "id:")):
             continue
-        if line.startswith("event:"):
-            event_name = line[6:].strip()
+        if line.startswith(_SSE_EVENT):
+            event_name = line.removeprefix(_SSE_EVENT).strip()
         elif line.startswith("data:"):
             data_lines.append(line[5:].strip())
         elif line == "" and data_lines:
@@ -478,10 +540,25 @@ def _collect_sse_data(event_name: str, raw_json: str, parts: list[dict[str, Any]
                 parts.append(cast(dict[str, Any], item))
 
 
-def extract_song_tool_return(parts: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Return the decoded ``audio__create_song`` ``tool-return`` payload, or ``None``."""
+def _event_field(lines: list[str], name: str, key: str) -> str | None:
+    """*key* of the first *name* event in the stream."""
+    event = ""
+    for line in lines:
+        if line.startswith(_SSE_EVENT):
+            event = line.removeprefix(_SSE_EVENT).strip()
+        elif event == name and line.startswith("data:"):
+            try:
+                found: Any = json.loads(line[5:]).get(key)
+            except (ValueError, AttributeError):
+                return None
+            return found if isinstance(found, str) and found else None
+    return None
+
+
+def extract_tool_return(parts: list[dict[str, Any]], tool_name: str) -> dict[str, Any] | None:
+    """Return the decoded ``tool-return`` payload of *tool_name*, or ``None``."""
     for part in parts:
-        if part.get("part_kind") != "tool-return" or part.get("tool_name") != "audio__create_song":
+        if part.get("part_kind") != "tool-return" or part.get("tool_name") != tool_name:
             continue
         content = part.get("content")
         if isinstance(content, str):
@@ -613,7 +690,8 @@ def _compute_cost(tokens_before: int | None, tokens_after: int | None) -> Cost |
     if tokens_before is None or tokens_after is None:
         return None
     delta = tokens_before - tokens_after
-    # Less than a song's price: something else moved the balance, so the charge is unknown.
-    if delta < _EXPECTED_CREDITS_PER_SONG * _TOKENS_PER_CREDIT:
+    # Not one song's price: something else moved the balance too (an earlier song's late debit,
+    # another client), so this song's own charge is unknown.
+    if delta != _EXPECTED_CREDITS_PER_SONG * _TOKENS_PER_CREDIT:
         return None
-    return Cost(math.ceil(delta / _TOKENS_PER_CREDIT), "credits")
+    return Cost(_EXPECTED_CREDITS_PER_SONG, "credits")

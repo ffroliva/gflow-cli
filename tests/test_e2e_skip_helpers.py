@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import subprocess
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -18,6 +20,7 @@ from gflow_cli.errors import (
     WafRejectionError,
     WireFormatError,
 )
+from tests.e2e._redacted_env import RedactedEnv
 from tests.e2e.conftest import (
     MODEL_ACCESS_DENIED,
     NANO_PRO_NOT_OFFERED,
@@ -186,10 +189,14 @@ def _assert_no_skip(error: object) -> None:
         pytest.fail(f"skipped: {skipped}")
 
 
-def test_a_plain_403_is_not_taken_for_a_bot_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A 403 with no unusual-activity reason has the same problem type and stays a failure."""
+@pytest.mark.parametrize(
+    "detail", ["HTTP 403", f"{UNUSUAL_ACTIVITY_REASON}_OTHER", f"NOT_{UNUSUAL_ACTIVITY_REASON}"]
+)
+def test_a_403_requires_the_exact_refusal_reason(
+    monkeypatch: pytest.MonkeyPatch, detail: str
+) -> None:
     _menu_lists(monkeypatch, ("720p Original size", False), ("1080p Upscaled", True))
-    _assert_no_skip(WafRejectionError(detail="HTTP 403", status=403).to_problem_details())
+    _assert_no_skip(WafRejectionError(detail=detail, status=403).to_problem_details())
 
 
 def test_a_refused_scale_flows_menu_disables_skips(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -202,17 +209,81 @@ def test_a_refused_scale_flows_menu_disables_skips(monkeypatch: pytest.MonkeyPat
     "items",
     [
         [("1080p Upscaled", False)],
+        [("1080p", False), ("1080p", True)],
         [("720p Original size", False), ("720p Upscaled", True)],
         [("1080p Upscaled", True)],
         [],
     ],
-    ids=["offered", "not-listed", "nothing-enabled", "empty"],
+    ids=["offered", "ambiguous", "not-listed", "nothing-enabled", "empty"],
 )
 def test_a_refused_scale_the_menu_does_not_disable_stays_a_failure(
     items: list[tuple[str, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _menu_lists(monkeypatch, *items)
     _assert_no_skip(_WAF)
+
+
+@pytest.mark.parametrize("adapter", ["cli", "mcp"])
+@pytest.mark.parametrize(
+    ("states", "charged", "action", "after", "skips", "attempts"),
+    [
+        ((False, True), "no", "retry", 5, False, 2),
+        ((True, False), "no", "retry", 5, False, 2),
+        ((None, True), "no", "retry", 5, False, 2),
+        ((True, True), "no", "retry", 5, True, 1),
+        ((True, True), "maybe", "retry", 5, False, 1),
+        ((False, True), "no", "wait", 5, False, 1),
+        ((None, True), "no", "wait", 5, False, 1),
+        ((True, True), "no", "wait", 5, True, 1),
+        ((True, True), "no", "wait", 4, False, 1),
+    ],
+)
+def test_direct_upscale_skip_requires_all_candidates_disabled(
+    adapter: str,
+    states: tuple[bool | None, bool | None],
+    charged: str,
+    action: str,
+    after: int,
+    skips: bool,
+    attempts: int,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from tests.e2e import test_direct_upscale_scales_e2e as direct
+
+    env = RedactedEnv(_ENV, GFLOW_CLI_DB_PATH="unused", GFLOW_CLI_OUTPUT_DIR=str(tmp_path))
+    rows = [("a", "p"), ("b", "q")]
+    monkeypatch.setattr(direct, "_real_rows", lambda *_: rows)
+    monkeypatch.setattr(direct, "_seed", lambda *_: None)
+    balance = Mock(side_effect=[5, after])
+    monkeypatch.setattr(direct, "_balance", balance)
+
+    async def menu(env: object, project: str, media: str) -> list[tuple[str, bool]]:
+        state = states[rows.index((media, project))]
+        return [("720p", False)] + ([] if state is None else [("1080p", state)])
+
+    monkeypatch.setattr("tests.e2e.conftest._download_menu", menu)
+    error = {**_WAF, "charged": charged, "next_action": action, "retryable": action == "retry"}
+    result = {"status": "error", "error": error}
+    cli = Mock(return_value=subprocess.CompletedProcess([], 10, json.dumps(result), ""))
+    mcp = AsyncMock(return_value=result)
+    monkeypatch.setattr(direct, "_gflow", cli)
+    monkeypatch.setattr(direct.mcp_tools, "gflow_upscale_video", mcp)
+    with pytest.raises((pytest.skip.Exception, pytest.fail.Exception)) as raised:
+        if adapter == "cli":
+            direct.test_cli_upscale_goes_direct(
+                "1080p_portrait_or_long", env, monkeypatch, tmp_path
+            )
+        else:
+            direct.test_mcp_upscale_goes_direct("1080p_portrait_or_long", env, monkeypatch)
+    assert isinstance(raised.value, pytest.skip.Exception) is skips
+    assert cli.call_count + mcp.call_count == attempts
+    if skips or after != 5:
+        assert balance.call_count == 2
+    if after != 5:
+        assert "balance" in str(raised.value)
+    elif action == "wait" and not skips:
+        assert UNUSUAL_ACTIVITY_REASON in str(raised.value)
 
 
 @pytest.mark.parametrize(

@@ -33,7 +33,7 @@ from dotenv import dotenv_values
 
 from gflow_cli import __version__
 from gflow_cli.config import _env_files, _resolve_home  # pyright: ignore[reportPrivateUsage]
-from gflow_cli.errors import GFlowError
+from gflow_cli.errors import GFlowError, legacy_exit_code_for
 from gflow_cli.observability import is_terminal
 
 if TYPE_CHECKING:
@@ -508,6 +508,16 @@ def note_refused_download(reason: DownloadRefusal) -> None:
     _facts().setdefault("refused_download", reason)
 
 
+def note_handled_error(exc: BaseException | None) -> None:
+    """Note where a handled error was raised, for the two whose exit code (11, 23) covers
+    hundreds of raise sites: code names only, as a crash fingerprint. Never raises."""
+    if isinstance(exc, GFlowError) and legacy_exit_code_for(exc) in (11, 23):
+        try:
+            _facts()["handled_error"] = crash_key(exc)
+        except Exception as failure:  # noqa: BLE001 - telemetry must never affect a command
+            _debug("telemetry_handled_error_failed", error=type(failure).__name__)
+
+
 def _take_run_facts() -> list[tuple[str, str]]:
     """The noted facts as counter keys, cleared so the next run starts empty."""
     facts = _facts()
@@ -522,6 +532,9 @@ def _take_run_facts() -> list[tuple[str, str]]:
     if "refused_download" in noted:
         # The server refuses a report with a field it does not know, so this shares `crashes`.
         out.append(("crash", f"download-refused {noted['refused_download']}"))
+    if "handled_error" in noted:
+        # 200: the endpoint refuses a whole report over one longer key.
+        out.append(("crash", f"handled {noted['handled_error']}"[:200]))
     return out
 
 
@@ -765,6 +778,8 @@ class CountingGroup(click.Group):
 
 
 def _invocation_outcome(exc: BaseException) -> str:
+    if isinstance(exc, (SystemExit, click.exceptions.Exit)):
+        note_handled_error(exc.__context__)  # the error its handler turned into this exit
     if isinstance(exc, SystemExit):
         if isinstance(exc.code, int):
             return str(exc.code)

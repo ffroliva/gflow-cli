@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import json
 import time
-import uuid
 import wave
 from collections.abc import Iterator
 from pathlib import Path
@@ -18,13 +17,13 @@ import pytest
 from gflow_cli import config
 from gflow_cli.auth.flow_music import FlowMusicSession, save_music_session
 from gflow_cli.errors import ConfigurationError, GFlowError, ProviderCreditsError, exit_code_for
+from gflow_cli.services import sound_generation
 from gflow_cli.services.sound_generation import generate_sounds
 from gflow_cli.services.sound_generators import FlowMusicSoundGenerator, flow_music
 from gflow_cli.services.sound_generators._audio_fit import fit_audio_to_mp3
 from gflow_cli.services.sound_plan import Cost, Sound
 
-_LYRICS_NS = uuid.UUID("b8f9e3a1-7c2d-4f5e-9a8b-1c3d5e7f9a2b")
-_PUBLIC_URL = "https://storage.googleapis.com/producer-app-public/clips/clip-1.m4a"
+_PUBLIC_URL = "https://media.flowmusic.app/clips/clip-1.m4a"
 _ACCESS = "eyJsecret-flow-music-access-token"
 _REFRESH = "secret-flow-music-refresh-token"
 
@@ -68,10 +67,13 @@ def profile_with_music(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Itera
 
 
 def _sse_body() -> str:
+    """Both tool results in one stream: each call reads only its own tool's."""
     return (
         'event: conversation_id\ndata: {"id":"conv-1"}\n\n'
+        'event: message\ndata: {"parts":[{"part_kind":"tool-return",'
+        '"tool_name":"lyria__write_song_plan","content":{"song_plan_id":"plan-1"}}]}\n\n'
         'event: part\ndata: {"status":"final","part":{"part_kind":"tool-return",'
-        '"tool_name":"audio__create_song","content":{"operation_id":"op-1","clip_id":"clip-1"}}}\n\n'
+        '"tool_name":"lyria__generate_song","content":{"operation_id":"op-1","clip_id":"clip-1"}}}\n\n'
         "event: final\ndata: {}\n\n"
     )
 
@@ -109,12 +111,12 @@ def test_generate_full_wire_roundtrip_trims_audio_and_keeps_bearer_off_gcs(
     profile_with_music: Path,
 ) -> None:
     audio_fixture = _wav_bytes(3.5)
-    state: dict[str, Any] = {"tokens": 600, "requests": []}
+    state: dict[str, Any] = {"tokens": 600, "requests": [], "calls": [], "naps": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
         state["requests"].append(request)
         host, path = request.url.host, request.url.path
-        if host == "storage.googleapis.com":
+        if host == "media.flowmusic.app":
             assert "authorization" not in {k.lower() for k in request.headers}
             return httpx.Response(200, content=audio_fixture)
         assert request.headers["Authorization"] == f"Bearer {_ACCESS}"
@@ -129,20 +131,13 @@ def test_generate_full_wire_roundtrip_trims_audio_and_keeps_bearer_off_gcs(
                 },
             )
         if path == "/__api/producer/tool-call":
-            body = json.loads(request.content)
-            expected_lyrics = "[Instrumental]\n[End - 0:02]"
-            expected_id = str(uuid.uuid5(_LYRICS_NS, expected_lyrics))
-            assert body["part"]["tool_name"] == "audio__create_song"
-            assert body["part"]["args"]["sound_prompt"] == "calm felt piano"
-            assert body["part"]["args"]["lyrics_id"] == expected_id
-            assert body["client_context"]["lyrics_id_map"] == {expected_id: expected_lyrics}
+            state["calls"].append(json.loads(request.content))
             return httpx.Response(200, json={"job_id": "job-1"})
         if path == "/__api/messages/job-1/stream":
             return httpx.Response(
                 200, text=_sse_body(), headers={"content-type": "text/event-stream"}
             )
         if path == "/__api/audio-create-song-status/op-1":
-            state["tokens"] = 540
             return httpx.Response(200, json={"status": "complete"})
         if path == "/__api/clips":
             return httpx.Response(
@@ -158,21 +153,199 @@ def test_generate_full_wire_roundtrip_trims_audio_and_keeps_bearer_off_gcs(
             )
         raise AssertionError(f"unexpected request {request.method} {request.url}")
 
+    def nap(_s: float) -> None:
+        state["naps"] += 1
+        if state["naps"] == 3:  # Flow Music debits the song seconds after delivering it
+            state["tokens"] = 540
+
     gen = FlowMusicSoundGenerator(
         profile_dir=profile_with_music,
         allow_public_clips=True,
         transport=httpx.MockTransport(handler),
-        sleep=lambda _s: None,
+        sleep=nap,
     )
     made = gen.generate(Sound("cue", "calm felt piano", 2.0, source="flow-music"))
     assert abs(_mp3_duration(made.audio_bytes) - 2.0) <= 0.15
     prov = made.provenance
     assert prov.source == "flow-music"
-    assert prov.cost == Cost(5, "credits")
+    assert prov.cost is None  # not debited yet: the caller saves the file, then settles
+    assert state["naps"] == 0
+    assert made.settle_cost is not None
+    assert made.settle_cost() == Cost(5, "credits")
     assert prov.requested_seconds == 2.0
     assert prov.delivered_seconds == 2.0
     assert prov.public_url == _PUBLIC_URL
     assert "Google Terms of Service" in prov.licence
+    plan, song = state["calls"]
+    assert plan["part"]["tool_name"] == "lyria__write_song_plan"
+    assert plan["part"]["args"] == {
+        "user_intent": "calm felt piano, length 0:03, instrumental, no vocals",
+        "reference_clip_ids": [],
+        "region_edits": [],
+        "title": "cue",
+    }
+    assert "conversation_id" not in plan
+    assert song["part"]["tool_name"] == "lyria__generate_song"
+    assert song["part"]["args"] == {"song_plan_id": "plan-1", "prompt_strength": 1}
+    assert song["conversation_id"] == "conv-1"
+    assert {call["client_context"]["selected_model"] for call in (plan, song)} == {"Lyria 4"}
+
+
+def test_a_song_flow_music_never_debits_states_no_cost(
+    profile_with_music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(flow_music, "fit_audio_to_mp3", lambda _raw, seconds: (b"mp3", seconds))
+    naps: list[float] = []
+    monkeypatch.setattr(flow_music.time, "monotonic", lambda: 1000.0 + sum(naps))
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=_failing_at("nowhere", 200),  # the balance stays at 600
+        sleep=naps.append,
+    )
+    made = gen.generate(Sound("cue", "calm felt piano", 2.0, source="flow-music"))
+    assert made.settle_cost is not None
+    assert made.settle_cost() is None
+    assert 30 <= sum(naps) <= 40  # the debit was measured up to 17 s late
+
+
+@pytest.mark.parametrize("failure", [429, 503, "timeout", "no plan", "no conversation"])
+def test_a_song_plan_that_fails_is_free_and_nothing_is_submitted(
+    profile_with_music: Path, failure: int | str
+) -> None:
+    tools: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/__api/billing/credits":
+            return httpx.Response(200, json={"data": {"tokens_remaining": 600}})
+        if request.url.path == "/__api/producer/tool-call":
+            tools.append(json.loads(request.content)["part"]["tool_name"])
+            if failure == "timeout":
+                raise httpx.ReadTimeout("no reply", request=request)
+            if isinstance(failure, int):
+                return httpx.Response(failure)
+            return httpx.Response(200, json={"job_id": "job-1"})
+        if failure == "no conversation":
+            return httpx.Response(200, text=_sse_body().replace("conversation_id", "other"))
+        return httpx.Response(200, text="event: final\ndata: {}\n\n")
+
+    error = _generate_error(profile_with_music, httpx.MockTransport(handler))
+    assert error.charged == "no"
+    assert tools == ["lyria__write_song_plan"]
+
+
+def _music_plan(folder: Path) -> Path:
+    plan = folder / "plan.toml"
+    plan.write_text(
+        'out = "out"\n[[sounds]]\nid = "cue"\nprompt = "calm piano"\nseconds = 2\n'
+        'source = "flow-music"\n',
+        encoding="utf-8",
+    )
+    return plan
+
+
+def test_a_stop_during_the_free_plan_buys_no_song(
+    profile_with_music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools: list[str] = []
+    wire = _failing_at("nowhere", 200)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/__api/producer/tool-call":
+            tools.append(json.loads(request.content)["part"]["tool_name"])
+        return wire.handle_request(request)
+
+    real = FlowMusicSoundGenerator
+
+    def build(**kwargs: Any) -> FlowMusicSoundGenerator:
+        kwargs |= {"profile_dir": profile_with_music, "transport": httpx.MockTransport(handler)}
+        return real(**kwargs)
+
+    monkeypatch.setattr(sound_generation, "FlowMusicSoundGenerator", build)
+    report = generate_sounds(
+        _music_plan(tmp_path), allow_public_clips=True, should_stop=lambda: bool(tools)
+    )
+    assert tools == ["lyria__write_song_plan"]
+    assert [outcome.status for outcome in report.outcomes] == ["skipped"]
+    assert report.payload()["spent_is_lower_bound"] is False
+
+
+def test_a_paid_song_is_on_disk_before_the_wait_for_its_debit(
+    profile_with_music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(flow_music, "fit_audio_to_mp3", lambda _raw, seconds: (b"mp3", seconds))
+    saved = tmp_path / "out" / "cue.mp3"
+
+    def killed(_s: float) -> None:
+        assert saved.read_bytes() == b"mp3"
+        raise KeyboardInterrupt
+
+    plan = _music_plan(tmp_path)
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=_failing_at("nowhere", 200),
+        sleep=killed,
+    )
+    with pytest.raises(KeyboardInterrupt):
+        generate_sounds(plan, generator=gen)
+    [again] = generate_sounds(plan, generator=gen).outcomes  # sends nothing: the file is kept
+    assert again.status == "kept"
+    assert again.provenance is not None and again.provenance.public_url == _PUBLIC_URL
+
+
+def test_a_paid_song_whose_manifest_cannot_be_written_is_reported_charged(
+    profile_with_music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(flow_music, "fit_audio_to_mp3", lambda _raw, seconds: (b"mp3", seconds))
+
+    write = sound_generation._write_atomically
+    calls: list[str] = []
+
+    def disk_full_once(path: Path, data: bytes, *, charged: Any) -> None:
+        calls.append(charged)
+        if len(calls) == 1:  # recording the paid file, before its rename
+            raise ConfigurationError("disk full", charged=charged, remediation_hint="Free space.")
+        write(path, data, charged=charged)
+
+    monkeypatch.setattr(sound_generation, "_write_atomically", disk_full_once)
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=_failing_at("nowhere", 200),
+        sleep=lambda _s: None,
+    )
+    report = generate_sounds(_music_plan(tmp_path), generator=gen)
+    assert report.halted is not None and report.halted.charged == "yes"
+    assert report.unknown == ["cue"]
+
+
+def test_a_late_debit_replaces_the_unknown_charge(
+    profile_with_music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(flow_music, "fit_audio_to_mp3", lambda _raw, seconds: (b"mp3", seconds))
+    monkeypatch.setattr(FlowMusicSoundGenerator, "_settled_cost", lambda *_a: Cost(5, "credits"))
+    gen = FlowMusicSoundGenerator(
+        profile_dir=profile_with_music,
+        allow_public_clips=True,
+        transport=_failing_at("nowhere", 200),
+    )
+    report = generate_sounds(_music_plan(tmp_path), generator=gen, max_credits=5).payload()
+    assert (report["spent"], report["spent_is_lower_bound"]) == (5, False)
+    assert report["sounds"][0]["cost"] == {"amount": 5, "unit": "credits"}
+
+
+def test_the_wait_for_a_debit_ends_on_time_when_balance_reads_are_slow(
+    profile_with_music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = iter(range(0, 10_000, 20))  # every look at the clock is 20 s later
+    reads: list[int] = []
+    monkeypatch.setattr(flow_music.time, "monotonic", lambda: float(next(clock)))
+    monkeypatch.setattr(flow_music, "_read_tokens_best_effort", lambda _c: reads.append(1) or None)
+    gen = FlowMusicSoundGenerator(profile_dir=profile_with_music, sleep=lambda _s: None)
+    session = FlowMusicSession(_ACCESS, _REFRESH, "public-anon", 0)
+    assert gen._settled_cost(session, 600) is None  # noqa: SLF001
+    assert len(reads) <= 3
 
 
 def test_preflight_refuses_insufficient_credits_without_submitting(
@@ -309,12 +482,15 @@ def test_flow_music_wire_helpers_and_error_mappings(profile_with_music: Path) ->
             ": keep-alive",
             "id: 1",
             "event: message",
-            'data: {"parts":[{"part_kind":"tool-return","tool_name":"audio__create_song",'
+            'data: {"parts":[{"part_kind":"tool-return","tool_name":"lyria__generate_song",'
             '"content":"{\\"operation_id\\":\\"o9\\",\\"clip_id\\":\\"c9\\"}"}]}',
             "",
         ]
     )
-    assert fm.extract_song_tool_return(parts) == {"operation_id": "o9", "clip_id": "c9"}
+    assert fm.extract_tool_return(parts, "lyria__generate_song") == {
+        "operation_id": "o9",
+        "clip_id": "c9",
+    }
     assert fm._compute_cost(None, 50) is None  # noqa: SLF001
     assert fm._compute_cost(50, 60) is None  # noqa: SLF001
 
@@ -395,7 +571,7 @@ def test_flow_music_edge_responses_and_profile_resolution(
             return httpx.Response(200, json={"job_id": "job-empty"})
         return httpx.Response(200, text="event: final\ndata: {}\n\n")
 
-    with pytest.raises(ConfigurationError, match="without an audio__create_song"):
+    with pytest.raises(ConfigurationError, match="without a lyria__write_song_plan"):
         FlowMusicSoundGenerator(
             profile_dir=profile_with_music,
             allow_public_clips=True,
@@ -403,7 +579,7 @@ def test_flow_music_edge_responses_and_profile_resolution(
         ).generate(Sound("cue", "piano", 2.0, source="flow-music"))
 
     def empty_download_handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "storage.googleapis.com":
+        if request.url.host == "media.flowmusic.app":
             return httpx.Response(200, content=b"")
         if request.url.path == "/__api/billing/credits":
             return httpx.Response(200, json={"data": {"tokens_remaining": 600}})
@@ -445,7 +621,7 @@ def test_flow_music_parses_float_billing_credits(profile_with_music: Path) -> No
     calls = {"credits": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "storage.googleapis.com":
+        if request.url.host == "media.flowmusic.app":
             return httpx.Response(200, content=audio_bytes)
         if request.url.path == "/__api/billing/credits":
             calls["credits"] += 1
@@ -478,7 +654,8 @@ def test_flow_music_parses_float_billing_credits(profile_with_music: Path) -> No
         transport=httpx.MockTransport(handler),
     )
     generated = gen.generate(Sound("float_cue", "ambient strings", 2.0, source="flow-music"))
-    assert generated.provenance.cost == Cost(5, "credits")
+    assert generated.settle_cost is not None
+    assert generated.settle_cost() == Cost(5, "credits")
 
     low_gen = FlowMusicSoundGenerator(
         profile_dir=profile_with_music,
@@ -496,11 +673,13 @@ def _failing_at(stage: str, status: int) -> httpx.MockTransport:
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path == "/__api/producer/tool-call":
+            path += "/" + json.loads(request.content)["part"]["tool_name"]
         if stage in path:
             return httpx.Response(status)
         if path == "/__api/billing/credits":
             return httpx.Response(200, json={"data": {"tokens_remaining": 600}})
-        if path == "/__api/producer/tool-call":
+        if path.startswith("/__api/producer/tool-call"):
             return httpx.Response(200, json={"job_id": "job-1"})
         if path == "/__api/messages/job-1/stream":
             return httpx.Response(200, text=_sse_body())
@@ -527,7 +706,7 @@ def _generate_error(profile: Path, transport: httpx.MockTransport) -> GFlowError
 
 
 def test_a_5xx_submit_may_have_billed_and_is_not_retryable(profile_with_music: Path) -> None:
-    error = _generate_error(profile_with_music, _failing_at("tool-call", 503))
+    error = _generate_error(profile_with_music, _failing_at("generate_song", 503))
     assert (error.charged, error.next_action, error.retryable) == ("maybe", "reconcile", False)
 
 
@@ -556,7 +735,11 @@ def test_a_paid_clip_that_cannot_be_transcoded_is_reported_with_its_url(
 def test_a_submit_that_times_out_is_not_retryable(profile_with_music: Path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/__api/producer/tool-call":
-            raise httpx.ReadTimeout("no reply", request=request)
+            if b"generate_song" in request.content:
+                raise httpx.ReadTimeout("no reply", request=request)
+            return httpx.Response(200, json={"job_id": "job-1"})
+        if request.url.path == "/__api/messages/job-1/stream":
+            return httpx.Response(200, text=_sse_body())
         return httpx.Response(200, json={"data": {"tokens_remaining": 600}})
 
     error = _generate_error(profile_with_music, httpx.MockTransport(handler))
@@ -579,7 +762,7 @@ def test_a_submit_that_times_out_is_not_retryable(profile_with_music: Path) -> N
 
 @pytest.mark.parametrize("status", [402, 429])
 def test_a_refused_submit_claims_nothing_was_charged(profile_with_music: Path, status: int) -> None:
-    error = _generate_error(profile_with_music, _failing_at("tool-call", status))
+    error = _generate_error(profile_with_music, _failing_at("generate_song", status))
     assert error.charged == "no"
 
 
@@ -625,8 +808,49 @@ def test_resampled_audio_carries_no_frame_padding(monkeypatch: pytest.MonkeyPatc
     assert abs(seen[0] - 48_000 * 4) <= 4 * 4  # a few samples of resampler delay, no padding
 
 
-@pytest.mark.parametrize("after", [600, 570])
-def test_a_balance_that_barely_moved_states_no_charge(after: int) -> None:
+@pytest.mark.parametrize(
+    ("seconds", "asked"), [(0.5, "0:01"), (60.0, "1:03"), (180.0, "3:09"), (300.0, "5:15")]
+)
+def test_a_song_is_asked_for_longer_so_that_it_is_trimmed_not_looped(
+    seconds: float, asked: str
+) -> None:
+    args = flow_music._song_plan_args(Sound("cue", "piano", seconds, source="flow-music"))
+    assert f", length {asked}, " in args["user_intent"]
+
+
+def test_a_failed_tool_call_quotes_what_flow_music_said(profile_with_music: Path) -> None:
+    said = '{"type": "tool_call_failure", "message": "Error while streaming parts"}'  # live shape
+    wire = _failing_at("nowhere", 200)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/stream"):
+            return httpx.Response(200, text=f"event: error\ndata: {said}\n\n")
+        return wire.handle_request(request)
+
+    error = _generate_error(profile_with_music, httpx.MockTransport(handler))
+    assert "Error while streaming parts" in error.detail
+    assert error.charged == "no"
+
+
+def test_a_quoted_flow_music_error_is_masked_and_printable(profile_with_music: Path) -> None:
+    secret = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLXZhbHVl"  # noqa: S105
+    said = json.dumps({"message": f"refused\x1b[31m\nAuthorization: Bearer {secret}"})
+    wire = _failing_at("nowhere", 200)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/stream"):
+            return httpx.Response(200, text=f"event: error\ndata: {said}\n\n")
+        return wire.handle_request(request)
+
+    detail = _generate_error(profile_with_music, httpx.MockTransport(handler)).detail
+    assert "refused" in detail
+    assert secret not in detail
+    assert detail.isprintable()
+
+
+# 480: an earlier song's late debit landed with this one's, so neither amount is this song's.
+@pytest.mark.parametrize("after", [600, 570, 480])
+def test_a_balance_that_did_not_move_by_one_song_states_no_charge(after: int) -> None:
     assert flow_music._compute_cost(600, after) is None
 
 
@@ -651,7 +875,7 @@ def test_a_stream_that_never_ends_a_line_stops_at_the_deadline(
     gen = FlowMusicSoundGenerator(profile_dir=profile_with_music, poll_timeout_s=0)
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(GFlowError):
-            gen._follow_stream(client, "job-1")
+            gen._follow_stream(client, "job-1", "lyria__generate_song", charged="maybe")
 
     assert len(sent) < 10
 
