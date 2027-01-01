@@ -135,6 +135,8 @@ def _make_fake_uv(
     gflow_setup_rc: int = 0,
     create_launcher_on_install: bool = True,
     upgrade_enables_setup: bool = True,
+    required_spec: str = "",
+    extras: str = "",
 ) -> Path:
     """Create a stateful fake ``uv`` executable backed by a marker file."""
     state_dir = uv_path.parent / ".uv_state"
@@ -175,7 +177,16 @@ fi
 if [ "${{1:-}}" = "tool" ] && [ "${{2:-}}" = "list" ]; then
   if [ -f "{_to_posix(installed_marker)}" ]; then
     ver="$(cat "{_to_posix(installed_marker)}")"
-    printf 'gflow-cli v%s\\n- gflow\\n' "$ver"
+    line="gflow-cli v$ver"
+    case " $* " in
+      *" --show-version-specifiers "*)
+        if [ -n "{required_spec}" ]; then line="$line [required: {required_spec}]"; fi ;;
+    esac
+    case " $* " in
+      *" --show-extras "*)
+        if [ -n "{extras}" ]; then line="$line [extras: {extras}]"; fi ;;
+    esac
+    printf '%s\\n- gflow\\n' "$line"
   else
     printf 'No tools installed\\n'
   fi
@@ -738,6 +749,106 @@ def test_older_uv_tool_without_setup_unattended_keeps_old_and_exits_11(tmp_path:
     uv_calls = uv_log.read_text(encoding="utf-8")
     assert "tool upgrade" not in uv_calls
     assert "uv tool upgrade gflow-cli" in (res.stdout + res.stderr)
+
+
+@pytest.mark.parametrize(
+    ("extras", "expected_command"),
+    [
+        ("", "uv tool install gflow-cli@latest"),
+        ("tts", 'uv tool install "gflow-cli[tts]@latest"'),
+        ("tts, pptx", 'uv tool install "gflow-cli[tts,pptx]@latest"'),
+    ],
+)
+def test_pinned_uv_tool_without_setup_names_pin_and_reinstall_command(
+    tmp_path: Path, extras: str, expected_command: str
+) -> None:
+    """A version-pinned uv tool gets the pin and an extras-preserving reinstall command."""
+    fake_uv_bin = tmp_path / "uv_bin"
+    tool_bin = tmp_path / "tool_bin"
+    uv_log = tmp_path / "uv.log"
+    gflow_log = tmp_path / "gflow.log"
+
+    _make_fake_uv(
+        fake_uv_bin / "uv",
+        tool_bin,
+        uv_log,
+        gflow_log,
+        installed=True,
+        required_spec="==0.123.0",
+        extras=extras,
+    )
+    _write_exec(
+        tool_bin / "gflow",
+        _make_fake_gflow_script(gflow_log, has_setup=False, version_rc=0),
+    )
+
+    res = _run_installer(
+        tmp_path,
+        ["--non-interactive"],
+        path_prefix=[fake_uv_bin, tool_bin],
+    )
+    assert res.returncode == 11
+    combined = res.stdout + res.stderr
+    assert "==0.123.0" in combined
+    assert expected_command in combined
+    assert "tool upgrade" not in uv_log.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("spec", [">=0.100", "<0.124", "==0.123.*", ">=0.100, <0.124"])
+def test_range_constraint_keeps_the_upgrade_and_names_the_way_out(
+    tmp_path: Path, spec: str
+) -> None:
+    bindir = tmp_path / "bin"
+    log = tmp_path / "gflow.log"
+    _make_fake_uv(
+        bindir / "uv",
+        bindir,
+        tmp_path / "uv.log",
+        log,
+        installed=True,
+        required_spec=spec,
+        extras="tts, pptx",
+    )
+    _write_exec(bindir / "gflow", _make_fake_gflow_script(log, has_setup=False))
+    result = _run_installer(tmp_path, ["--non-interactive"], path_prefix=[bindir])
+    assert result.returncode == 11
+    assert "Upgrade manually: uv tool upgrade gflow-cli" in result.stderr
+    assert spec in result.stderr
+    assert 'uv tool install "gflow-cli[tts,pptx]@latest"' in result.stderr
+
+
+def _refuse_uv_flag(uv: Path, flag: str) -> None:
+    """Make the fake ``uv`` reject ``flag`` like a release that does not know it."""
+    script = uv.read_text(encoding="utf-8")
+    refuse = f'case " $* " in *" {flag} "*) exit 2 ;; esac\n'
+    _write_exec(uv, script.replace("pipefail\n", "pipefail\n" + refuse, 1))
+
+
+def test_older_uv_still_names_the_pin_and_asks_for_extras(tmp_path: Path) -> None:
+    """Older uv reports the pin but refuses `--show-extras`."""
+    bindir = tmp_path / "bin"
+    log = tmp_path / "gflow.log"
+    uv = _make_fake_uv(
+        bindir / "uv", bindir, tmp_path / "uv.log", log, installed=True, required_spec="==0.123.0"
+    )
+    _refuse_uv_flag(uv, "--show-extras")
+    _write_exec(bindir / "gflow", _make_fake_gflow_script(log, has_setup=False))
+    result = _run_installer(tmp_path, ["--non-interactive"], path_prefix=[bindir])
+    assert result.returncode == 11
+    assert "pinned to ==0.123.0" in result.stderr
+    assert "uv tool install gflow-cli@latest" in result.stderr
+    # uv 0.5.10 cannot combine extras with `@latest`; `--upgrade` drops the pin there.
+    assert 'uv tool install --upgrade "gflow-cli[tts]"' in result.stderr
+
+
+def test_uv_without_either_list_flag_still_finds_the_tool(tmp_path: Path) -> None:
+    bindir = tmp_path / "bin"
+    log = tmp_path / "gflow.log"
+    uv = _make_fake_uv(bindir / "uv", bindir, tmp_path / "uv.log", log, installed=True)
+    _refuse_uv_flag(uv, "--show-version-specifiers")
+    _write_exec(bindir / "gflow", _make_fake_gflow_script(log))
+    result = _run_installer(tmp_path, ["--non-interactive"], path_prefix=[bindir])
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_broken_uv_tool_missing_launcher_gives_repair_guidance_exits_11(tmp_path: Path) -> None:

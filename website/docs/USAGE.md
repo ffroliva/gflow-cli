@@ -3523,6 +3523,11 @@ Exit 11 indicates a configuration or bootstrap failure. Resolve a conflicting
 install with its original package manager. Use `gflow update` for upgrades.
 To uninstall a uv tool use `uv tool uninstall gflow-cli`. Profiles, assistant
 configuration and generated files are separate from the tool installation.
+`uv tool upgrade` keeps the version constraint of an install: an exact pin such as
+`gflow-cli==0.123.0` never moves, and a range such as `<0.124` stops at its limit. When
+the installed version has no `gflow setup`, the installer names the constraint and prints
+the `uv tool install "gflow-cli[<extras>]@latest"` command that removes it and keeps extras
+such as `[tts]`. Add any `--with` package again; that command does not keep it.
 
 ## `gflow update`
 
