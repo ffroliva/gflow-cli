@@ -14,8 +14,9 @@ import pytest
 from click.testing import CliRunner
 
 from gflow_cli._cli_helpers import confirm_or_require_yes, run_with_handlers
+from gflow_cli.canonical import canonical_request_and_args
 from gflow_cli.cli import main
-from gflow_cli.cli_idempotency import key_id_of, run_guarded
+from gflow_cli.cli_idempotency import _fingerprint, key_id_of, run_guarded
 from gflow_cli.config import get_settings
 from gflow_cli.data.idempotency_repo import CliIdempotencyRepository
 from gflow_cli.data.store import DataStore
@@ -372,6 +373,43 @@ def test_video_t2v_repeat_skips_the_generator(runner: CliRunner, tmp_path: Path)
     assert second.exit_code == 0, second.output
     run.assert_awaited_once()
     assert "idempotent replay" in second.stderr
+
+
+def test_same_key_without_a_context_only_flag_is_refused(runner: CliRunner, tmp_path: Path) -> None:
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path / "prof"),
+        patch("gflow_cli.cli_video._run_t2v", new_callable=AsyncMock) as run,
+    ):
+        first = runner.invoke(
+            main,
+            ["video", "t2v", "a golden sunset", "--no-max-credits", "--idempotency-key", KEY],
+            catch_exceptions=False,
+        )
+        second = runner.invoke(
+            main,
+            ["video", "t2v", "a golden sunset", "--idempotency-key", KEY],
+            catch_exceptions=False,
+        )
+
+    assert first.exit_code == 0, first.output
+    assert second.exit_code == 2, second.output
+    assert "Idempotency Key Reused" in second.output
+    run.assert_awaited_once()
+
+
+def test_context_only_options_count_for_idempotency_not_for_the_request_key() -> None:
+    plain_request, plain_given = canonical_request_and_args(["video", "t2v", "x"])
+    plain_fingerprint = _fingerprint(plain_request, plain_given, "default")
+    for argv, name, value in (
+        (["video", "t2v", "x", "--no-max-credits"], "no_max_credits", True),
+        (["video", "t2v", "x", "--browser-visibility", "headed"], "browser_visibility", "headed"),
+    ):
+        request, given = canonical_request_and_args(argv)
+        assert given[name] == value
+        assert name not in plain_given
+        assert request == plain_request
+        assert _fingerprint(request, given, "default") != plain_fingerprint
 
 
 def test_video_edit_repeat_skips_the_edit(runner: CliRunner, tmp_path: Path) -> None:

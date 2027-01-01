@@ -77,6 +77,9 @@ OMITTED_PARAMS = frozenset(
 
 #: Options no key can cover: what they make Flow receive is not on the command line.
 REFUSED_PARAMS = frozenset({"tool_specs"})
+#: Context metadata key :func:`_parse` records ``expose_value=False`` options under; they
+#: never reach ``ctx.params`` but still count for the idempotency fingerprint.
+_CONTEXT_ONLY_META = "_canonical_context_only"
 
 
 @dataclass(frozen=True)
@@ -187,7 +190,8 @@ def _parse(path: str, command: click.Command, args: list[str]) -> dict[str, Any]
 
     The callback of ``--browser-visibility`` changes a process-wide setting and that of
     ``--tool`` reads the user's tool files, so the omitted and refused options are read without
-    theirs.
+    theirs. Options with ``expose_value=False`` never reach ``ctx.params``; their value is
+    recorded instead, so the idempotency fingerprint still tells them apart.
     """
     command = copy.copy(command)
     inert = OMITTED_PARAMS | REFUSED_PARAMS
@@ -205,12 +209,22 @@ def _parse(path: str, command: click.Command, args: list[str]) -> dict[str, Any]
             "with `gflow tools run`, then use the new prompt without --tool."
         )
         raise click.UsageError(msg, ctx=ctx)
-    return dict(ctx.params)
+    given = dict(ctx.params)
+    given.update(ctx.meta.get(_CONTEXT_ONLY_META) or {})
+    return given
+
+
+def _capture_context_only(ctx: click.Context, param: click.Parameter, value: Any) -> Any:
+    """Record a context-only option's value; its real callback has side effects."""
+    if param.name and not _unset(value):
+        captured: dict[str, Any] = ctx.meta.setdefault(_CONTEXT_ONLY_META, {})
+        captured[param.name] = value
+    return value
 
 
 def _inert(param: click.Parameter) -> click.Parameter:
     param = copy.copy(param)
-    param.callback = None
+    param.callback = None if param.expose_value else _capture_context_only
     return param
 
 
