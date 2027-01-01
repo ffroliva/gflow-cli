@@ -383,6 +383,16 @@ def _cut_params_changed(sound: Sound, earlier: dict[str, Any]) -> bool:
     )
 
 
+def _recoverable_failed_attempt(earlier: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
+    """Latest flow-music failed attempt with restoration metadata when no active song exists."""
+    attempts = _earlier_attempts(earlier)
+    for idx in range(len(attempts) - 1, -1, -1):
+        entry = attempts[idx]
+        if entry.get("source") == "flow-music" and _has_flow_music_remote(entry):
+            return idx, entry
+    return None
+
+
 def _handle_flow_music_reuse(
     sound: Sound,
     path: Path,
@@ -408,7 +418,21 @@ def _handle_flow_music_reuse(
         return _restore_and_maybe_recut(sound, path, gen, report, earlier, needs_recut=needs_recut)
     if has_remote:
         return _kept(sound, path, earlier)
-    return None
+    recoverable = _recoverable_failed_attempt(earlier)
+    if recoverable is None:
+        return None
+    idx, attempt = recoverable
+    attempts = _earlier_attempts(earlier)
+    remaining = attempts[:idx] + attempts[idx + 1 :]
+    rec_full = _is_safe_sibling_file(attempt.get("full_file"))
+    rec_path = path.parent / rec_full if rec_full else None
+    if rec_path is not None and rec_path.is_file():
+        outcome = _recut_local_song(sound, path, rec_path, report, attempt)
+    else:
+        outcome = _restore_and_maybe_recut(sound, path, gen, report, attempt, needs_recut=True)
+    if outcome.status == "kept":
+        return replace(outcome, failed_attempts=remaining)
+    return replace(outcome, failed_attempts=attempts)
 
 
 def _prior_file(earlier: Any) -> str | None:
@@ -621,7 +645,9 @@ def _resume_pending(
     part, digest = Path(attempt["part"]), attempt["sha256"]
     # renamed, and the record was not; a file still matching the earlier record is ambiguous
     if not part.exists() and _sha256(path) == digest != _recorded_sha256(earlier):
-        return _resumed(sound, path, attempt, earlier)
+        if report.dry_run:
+            return SoundOutcome(sound, path, "kept", _earlier_provenance(attempt))
+        return _resumed(sound, path, attempt, earlier, report)
     if _sha256(part) != digest:
         return None
     if report.dry_run:  # moves nothing; the real run would keep it without a request
@@ -633,12 +659,31 @@ def _resume_pending(
         error = f"{exc.error.title}: {exc.error.detail}"
         attempts = _earlier_attempts(earlier)  # still the paid record of the .part file
         return SoundOutcome(sound, path, "pending", error=error, failed_attempts=attempts)
-    return _resumed(sound, path, attempt, earlier)
+    return _resumed(sound, path, attempt, earlier, report)
 
 
-def _resumed(sound: Sound, path: Path, attempt: dict[str, Any], earlier: Any) -> SoundOutcome:
-    """*path* holds the pending *attempt*'s bytes: kept with its provenance and digest."""
-    _commit_pending_complete_part(path.parent, attempt)
+def _resumed(
+    sound: Sound,
+    path: Path,
+    attempt: dict[str, Any],
+    earlier: Any,
+    report: SoundReport,
+) -> SoundOutcome:
+    """*path* holds the pending *attempt*'s bytes: commit its complete file and keep provenance."""
+    try:
+        _commit_pending_complete_part(
+            path.parent, attempt, free=is_free_source(attempt.get("source"))
+        )
+    except _NotPublishedError as exc:
+        report.halted = exc.error
+        error = f"{exc.error.title}: {exc.error.detail}"
+        return SoundOutcome(
+            sound,
+            path,
+            "pending",
+            error=error,
+            failed_attempts=_earlier_attempts(earlier),
+        )
     raw_prev: Any = attempt.get("previous_songs")
     if isinstance(raw_prev, list):
         prev_songs = tuple(
@@ -659,15 +704,14 @@ def _resumed(sound: Sound, path: Path, attempt: dict[str, Any], earlier: Any) ->
     )
 
 
-def _commit_pending_complete_part(out_dir: Path, attempt: dict[str, Any]) -> None:
+def _commit_pending_complete_part(out_dir: Path, attempt: dict[str, Any], *, free: bool) -> None:
     full_part_raw = attempt.get("full_part")
     full_name = _is_safe_sibling_file(attempt.get("full_file"))
     if not isinstance(full_part_raw, str) or not full_name:
         return
     full_part = Path(full_part_raw)
     if full_part.parent == out_dir and full_part.is_file():
-        with contextlib.suppress(OSError):
-            os.replace(full_part, out_dir / full_name)
+        _rename(full_part, out_dir / full_name, free=free)
 
 
 def _pending_attempt(earlier: Any, path: Path) -> dict[str, Any] | None:
@@ -833,27 +877,27 @@ def _generate(
         report.halted = stage_err
         attempt = {**paid, "part": None}
         error = f"{stage_err.title}: {stage_err.detail}"
-        # Keep top-level restoration metadata so retrying restores instead of regenerating.
+        # Keep restoration metadata in failed_attempts so an active cut keeps its own provenance.
         return SoundOutcome(
             sound,
             path,
             "failed",
-            provenance=provenance,
             error=error,
             failed_attempts=(attempt,),
-            previous_songs=prev_songs,
             file_name=_prior_file(earlier),
         )
     if full_part is not None and full_name is not None:
         paid["full_part"] = str(full_part)
         paid["full_file"] = full_name
+    pending_ref: list[dict[str, Any]] = []
+
+    def record_pending(part: Path) -> None:
+        entry = {**paid, "part": str(part)}
+        pending_ref.append(entry)
+        _record_pending(report, sound, path, entry)
+
     try:
-        _publish(
-            path,
-            made.audio_bytes,
-            lambda part: _record_pending(report, sound, path, {**paid, "part": str(part)}),
-            free=free,
-        )
+        _publish(path, made.audio_bytes, record_pending, free=free)
     except _NotPublishedError as exc:
         report.halted = exc.error
         attempt = {**paid, "part": exc.kept}
@@ -866,9 +910,32 @@ def _generate(
             failed_attempts=(attempt,),
             file_name=_prior_file(earlier),
         )
-    if full_part is not None and full_name is not None:
-        with contextlib.suppress(OSError):
-            os.replace(full_part, path.parent / full_name)
+    commit_err = _commit_staged_complete(
+        path.parent, full_part, full_name, free=free, report=report
+    )
+    if commit_err is not None:
+        return SoundOutcome(
+            sound,
+            path,
+            "pending",
+            error=commit_err,
+            failed_attempts=(pending_ref[-1],),
+            file_name=_prior_file(earlier),
+        )
+    provenance = _settle_and_check_cap(sound, made, provenance, expected, max_credits, report)
+    return SoundOutcome(
+        sound, path, "made", provenance, sha256=paid["sha256"], previous_songs=prev_songs
+    )
+
+
+def _settle_and_check_cap(
+    sound: Sound,
+    made: Any,
+    provenance: Provenance,
+    expected: int,
+    max_credits: int | None,
+    report: SoundReport,
+) -> Provenance:
     if made.settle_cost is not None:  # the file is saved, so a run stopped here keeps it
         provenance = replace(provenance, cost=made.settle_cost())
         report.unknown.remove(sound.id)
@@ -882,9 +949,7 @@ def _generate(
         )
         halted.charged, halted.next_action = "yes", "reconcile"  # the sound was paid and saved
         report.halted = halted
-    return SoundOutcome(
-        sound, path, "made", provenance, sha256=paid["sha256"], previous_songs=prev_songs
-    )
+    return provenance
 
 
 def _handle_generation_error(
@@ -929,13 +994,15 @@ def _preserve_failed_cut(
     """Keep a downloaded Flow Music song & metadata when fitting fails so retries cost 0."""
     raw_audio = vars(exc).get("complete_audio")
     complete_ext = vars(exc).get("complete_ext")
-    prev_songs = _archive_previous(earlier) if force else _earlier_previous_songs(earlier)
+    del force
     if isinstance(raw_audio, bytes) and isinstance(complete_ext, str) and complete_ext:
         full_name = _is_safe_sibling_file(accepted_prov.full_file) or sound.full_file_name(
             complete_ext
         )
-        with contextlib.suppress(ConfigurationError):
-            _write_atomically(path.parent / full_name, raw_audio, charged="yes")
+        full_target = path.parent / full_name
+        if not full_target.exists():
+            with contextlib.suppress(ConfigurationError):
+                _write_atomically(full_target, raw_audio, charged="yes")
     attempt: dict[str, Any] = {**accepted_prov.payload(), "charged": exc.charged, "error": error}
     job = vars(exc).get("accepted_job")
     if job is not None:
@@ -944,12 +1011,28 @@ def _preserve_failed_cut(
         sound,
         path,
         "failed",
-        provenance=accepted_prov,
         error=error,
         failed_attempts=(attempt,),
-        previous_songs=prev_songs,
         file_name=_prior_file(earlier),
     )
+
+
+def _commit_staged_complete(
+    out_dir: Path,
+    full_part: Path | None,
+    full_name: str | None,
+    *,
+    free: bool,
+    report: SoundReport,
+) -> str | None:
+    if full_part is None or full_name is None:
+        return None
+    try:
+        _rename(full_part, out_dir / full_name, free=free)
+    except _NotPublishedError as exc:
+        report.halted = exc.error
+        return f"{exc.error.title}: {exc.error.detail}"
+    return None
 
 
 def _stage_complete_file(

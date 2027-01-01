@@ -1463,13 +1463,85 @@ def test_flow_music_failed_complete_save_recovers_without_regenerating(tmp_path:
         sg._stage_complete_file = real_stage  # type: ignore[assignment]
     assert _statuses(r1) == {"cue": "failed"}
     assert gen.made == ["cue:v1"]
-    assert _manifest(plan)["sounds"]["cue"]["clip_id"] == "c1"
+    m1 = _manifest(plan)["sounds"]["cue"]
+    assert "clip_id" not in m1
+    assert m1["failed_attempts"][0]["clip_id"] == "c1"
 
-    # Next run restores for 0 credits instead of regenerating.
+    # Next run recovers from failed_attempts for 0 credits instead of regenerating.
     r2 = generate_sounds(plan, generator=gen)
     assert _statuses(r2) == {"cue": "kept"}
     assert gen.made == ["cue:v1"]
     assert gen.restored == ["cue"]
+    m2 = _manifest(plan)["sounds"]["cue"]
+    assert m2["clip_id"] == "c1"
+    assert "failed_attempts" not in m2
+
+
+def test_flow_music_failed_force_stage_preserves_active_song_provenance(tmp_path: Path) -> None:
+    wav_a = _make_tiny_wav(2.0, freq=220.0)
+    wav_b = _make_tiny_wav(2.0, freq=440.0)
+    gen = _FakeFlowMusicComplete(wav_a)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0, fmt="wav")
+    generate_sounds(plan, generator=gen)
+    full_path = tmp_path / "sounds" / "cue.full.wav"
+
+    import gflow_cli.services.sound_generation as sg
+
+    real_stage = sg._stage_complete_file
+
+    def fail_stage(*_a: Any, **_kw: Any) -> Any:
+        return None, None, ConfigurationError("disk full", charged="yes")
+
+    gen.complete_bytes = wav_b
+    gen.version = 2
+    sg._stage_complete_file = fail_stage  # type: ignore[assignment]
+    try:
+        r2 = generate_sounds(plan, generator=gen, force=True)
+    finally:
+        sg._stage_complete_file = real_stage  # type: ignore[assignment]
+    assert _statuses(r2) == {"cue": "failed"}
+    assert full_path.read_bytes() == wav_a
+    m2 = _manifest(plan)["sounds"]["cue"]
+    assert m2["clip_id"] == "c1"
+    assert m2["failed_attempts"][0]["clip_id"] == "c2"
+
+
+def test_flow_music_failed_complete_rename_stays_pending_and_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wav_a = _make_tiny_wav(2.0, freq=220.0)
+    wav_b = _make_tiny_wav(2.0, freq=440.0)
+    gen = _FakeFlowMusicComplete(wav_a)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0, fmt="wav")
+    generate_sounds(plan, generator=gen)
+    full_path = tmp_path / "sounds" / "cue.full.wav"
+
+    real_replace = os.replace
+    fail_once = True
+
+    def fail_full_rename(src: Path, dst: Path) -> None:
+        nonlocal fail_once
+        if fail_once and Path(dst).name == "cue.full.wav":
+            fail_once = False
+            raise PermissionError("locked")
+        real_replace(src, dst)
+
+    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", fail_full_rename)
+    gen.complete_bytes = wav_b
+    gen.version = 2
+    r2 = generate_sounds(plan, generator=gen, force=True)
+    assert _statuses(r2) == {"cue": "pending"}
+    assert _manifest(plan)["sounds"]["cue"]["status"] == "pending"
+    assert full_path.read_bytes() == wav_a
+
+    # Retry finishes renaming the staged complete file and archives c1.
+    r3 = generate_sounds(plan, generator=gen)
+    assert _statuses(r3) == {"cue": "kept"}
+    assert gen.made == ["cue:v1", "cue:v2"]
+    assert full_path.read_bytes() == wav_b
+    m3 = _manifest(plan)["sounds"]["cue"]
+    assert m3["clip_id"] == "c2"
+    assert [p["clip_id"] for p in m3["previous_songs"]] == ["c1"]
 
 
 def test_flow_music_interrupted_force_settlement_preserves_previous_songs(

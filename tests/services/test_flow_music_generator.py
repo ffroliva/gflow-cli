@@ -1081,6 +1081,10 @@ def test_fit_audio_rejects_huge_finite_start_without_overflow() -> None:
         fit_audio_with_duration(_wav_bytes(1.0), 0.5, start_seconds=1e308, charged="no")
     assert caught.value.charged == "no"
 
+    with pytest.raises(ConfigurationError, match="past the end") as near_end:
+        fit_audio_with_duration(_wav_bytes(1.0), 0.5, start_seconds=0.999999, charged="no")
+    assert near_end.value.charged == "no"
+
 
 def test_ffmpeg_fallback_trims_before_looping_and_does_not_fake_full_duration(
     monkeypatch: pytest.MonkeyPatch,

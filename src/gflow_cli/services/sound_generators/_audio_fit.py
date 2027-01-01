@@ -180,6 +180,13 @@ def _fit_with_pyav(
             remediation_hint=f"Choose a start time below {full_seconds:g} s.",
         )
     start_frame = round(start_seconds * _SAMPLE_RATE) if start_seconds > 0 else 0
+    if start_seconds > 0 and start_frame >= total_frames:
+        raise ConfigurationError(
+            f"Requested start ({start_seconds:g} s) is past the end of the audio "
+            f"({full_seconds:g} s).",
+            charged=charged,
+            remediation_hint=f"Choose a start time below {full_seconds:g} s.",
+        )
     sliced = pcm[start_frame * _BYTES_PER_FRAME :]
     target_frames = max(1, round(target_seconds * _SAMPLE_RATE))
     if not loop:
