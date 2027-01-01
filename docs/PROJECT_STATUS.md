@@ -25,7 +25,7 @@ Full ledger: [LIVE_VERIFICATION_v0.126.0](LIVE_VERIFICATION_v0.126.0.md).
 **Added.**
 - **`gflow collection`** and its MCP twins, `--collection` on image commands and `image upload`, and local folders that follow the collection.
 - **Guided installers and `gflow setup`** for Windows, macOS and Linux.
-- **`idempotency_key`** on the MCP generation tools: a repeated request gets the recorded outcome (#2238). Measured on Flow with images; the video tools offline only.
+- **`idempotency_key`** on the MCP generation tools: a repeated request gets the recorded outcome (#2238). Measured on Flow with images; the video tools offline only. The CLI's single-request generation commands take the same key as `--idempotency-key` (offline-verified).
 - **`gflow video seam`** (#2171) and word timings with `gflow voice tts --timings` (#2102).
 
 **Changed.**

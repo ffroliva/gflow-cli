@@ -99,9 +99,12 @@ Global flags:
 - `-v`, `--verbose` — log at DEBUG level.
 - `--env-file PATH` — load this `.env` file instead of `./.env` (overrides `GFLOW_CLI_ENV_FILE`; exit 11 when it is
   missing or unreadable). See [CONFIGURATION § .env loading](CONFIGURATION.md#env-loading).
+- `--idempotency-key KEY` — repeat a single-request generation safely: a call with the same key and arguments returns
+  the recorded outcome and submits nothing. See
+  [§ Idempotency keys for generation commands](#idempotency-keys-for-generation-commands---idempotency-key).
 
-`--env-file` and `--verbose` work before or after the subcommand, except that `gflow update` keeps its own
-`-v`/`--verbose`, and `request-key` takes `--env-file` only before the `--`.
+`--env-file`, `--idempotency-key` and `--verbose` work before or after the subcommand, except that `gflow update`
+keeps its own `-v`/`--verbose`, and `request-key` takes `--env-file` only before the `--`.
 
 Machine-readable output: the generation commands (`image t2i` / `image i2i`,
 `video t2v` / `i2v` / `r2v`), `auth list`, `credits user` / `credits list`, and
@@ -4521,11 +4524,47 @@ gflow request-key -o id -- video generate --initial-frame a.png --end-frame b.pn
   differ, and so do a bare `video t2v`, where Flow picks the model, and one that names that model.
 - **A key may change between gflow versions.** Compare keys made by the same version.
 - **It is not an idempotency token.** Flow never sees the key, and submitting twice generates
-  and charges twice, every segment of a `video extend` included ([the CLI has no idempotent submit](CAPABILITIES.md)). After an unclear outcome
+  and charges twice, every segment of a `video extend` included. To make a repeated CLI call submit
+  nothing, pass `--idempotency-key` to the generation command (below). After an unclear outcome
   (`charged: maybe`, `next_action: reconcile`), check Flow before you retry.
 
 From Python: `gflow_cli.canonical.canonicalize_argv(argv)` returns the same `path`, `params` and
 `sha256`.
+
+### Idempotency keys for generation commands (`--idempotency-key`)
+
+The single-request generation commands (`image t2i`, `image i2i`, `video t2v`, `i2v`, `r2v`,
+`edit`, `extend` and the `image generate` / `video generate` bridges) take a global
+`--idempotency-key KEY`, before or after the subcommand. The first call with a key runs the
+generation and records its outcome in the local catalog under `GFLOW_CLI_HOME`. A later call
+with the same key, the same arguments and the same profile replays that outcome and submits
+nothing ([#2238](https://github.com/ffroliva/gflow-cli/issues/2238), matching the MCP tools'
+`idempotency_key`, [MCP.md](MCP.md#repeating-a-call-safely-idempotency_key)).
+
+```bash
+gflow image t2i "a lighthouse" --out ./out --json --idempotency-key "$ATTEMPT_ID"
+# repeat the same command after a lost reply: the same JSON with "idempotent_replay": true
+```
+
+| The earlier call with this key | What a repeat does |
+|---|---|
+| finished | prints the recorded output (JSON payloads gain `"idempotent_replay": true`) and exits with its code; nothing is submitted or downloaded again |
+| failed | prints the recorded error and exits with its code (no retry); use a new key to try again |
+| still running, or its process stopped before recording | exits 2 `Idempotency Key In Use`; nothing is submitted again; check your Flow project, then use a new key if that attempt did not reach Flow |
+| another argument, profile or local file content | exits 2 `Idempotency Key Reused` |
+| refused before any submit (a bad argument, no profile, a locked profile, not enough credits, exit 2 or an error marked `charged: no`) | records nothing, so the key stays usable |
+
+- **Same arguments means the same command.** Every option that reaches the command counts,
+  including `--out` / `--out-file`, `--project`, `--json` and output format, plus the profile
+  the call resolves to and the content of local input files. Repeat the command line verbatim.
+- **Same limits as `request-key`:** one prompt (not `--prompts-file` or `--stdin`), no `--tool`.
+  `image batch`, `image layers`, `image svg`, `image upscale`, `video chain`, `video upscale`,
+  `movie run` and every other command exit 2 with `--idempotency-key`.
+- **The key is not stored:** the catalog keeps its SHA-256, so anyone who can read the catalog
+  can test a guessable key. Use a random value such as a UUID for each intended generation.
+- **`--dry-run`** (`video extend`) submits nothing and records nothing under the key.
+- **Covers one `GFLOW_CLI_HOME` only.** Flow has no idempotency of its own. `gflow_movie_run`
+  resumes by `run_id` instead.
 
 ## See also
 
