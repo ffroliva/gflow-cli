@@ -1139,3 +1139,537 @@ def test_a_pending_record_naming_a_folder_elsewhere_moves_nothing(tmp_path: Path
     assert elsewhere.is_dir()
     assert report.halted is None
     assert _manifest(plan)["sounds"]["door"]["status"] == "made"
+
+
+def _make_tiny_wav(seconds: float = 3.0, freq: float = 220.0) -> bytes:
+    import io
+    import math
+    import struct
+    import wave
+
+    rate = 48_000
+    n_frames = max(1, round(seconds * rate))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(2)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        frames = bytearray()
+        for i in range(n_frames):
+            sample = int(8000 * math.sin(2 * math.pi * freq * i / rate))
+            frames.extend(struct.pack("<hh", sample, sample))
+        wav.writeframes(bytes(frames))
+    return buf.getvalue()
+
+
+@dataclass
+class _FakeFlowMusicComplete:
+    complete_bytes: bytes
+    made: list[str] = field(default_factory=list[str])
+    restored: list[str] = field(default_factory=list[str])
+    restore_error: GFlowError | None = None
+    version: int = 1
+
+    def check(self, sound: Sound) -> None:
+        del sound
+
+    def expected_cost(self, sound: Sound) -> int:
+        del sound
+        return 5
+
+    def generate(self, sound: Sound) -> GeneratedSound:
+        from gflow_cli.services.sound_generators._audio_fit import fit_audio_with_duration
+
+        self.made.append(f"{sound.id}:v{self.version}")
+        trimmed, delivered, full_s = fit_audio_with_duration(
+            self.complete_bytes,
+            sound.seconds,
+            start_seconds=sound.start,
+            output_format=sound.effective_format,
+            charged="no",
+        )
+        full_name = sound.full_file_name("wav")
+        sha = hashlib.sha256(self.complete_bytes).hexdigest()
+        return GeneratedSound(
+            trimmed,
+            Provenance(
+                source="flow-music",
+                prompt=sound.prompt,
+                licence="terms",
+                attribution="",
+                cost=Cost(5, "credits"),
+                requested_seconds=sound.seconds,
+                delivered_seconds=delivered,
+                public_url=f"https://media.flowmusic.app/clips/c{self.version}.wav",
+                clip_id=f"c{self.version}",
+                audio_url=f"https://media.flowmusic.app/clips/c{self.version}.wav",
+                wav_url=f"https://media.flowmusic.app/clips/c{self.version}.wav",
+                full_file=full_name,
+                full_duration_seconds=full_s,
+                full_sha256=sha,
+                model="Lyria 4",
+                generated_at="2027-01-01T00:00:00Z",
+                start=sound.start,
+            ),
+            complete_audio=self.complete_bytes,
+            complete_ext="wav",
+        )
+
+    def restore_complete_audio(
+        self, sound: Sound, earlier: dict[str, Any]
+    ) -> tuple[bytes, str, dict[str, Any]]:
+        self.restored.append(sound.id)
+        if self.restore_error is not None:
+            raise self.restore_error
+        return self.complete_bytes, "wav", {}
+
+
+def _write_music_plan(
+    tmp_path: Path, *, seconds: float = 1.0, start: float = 0.0, fmt: str | None = None
+) -> Path:
+    extra = f'format = "{fmt}"\n' if fmt is not None else ""
+    plan = tmp_path / "music.toml"
+    plan.write_text(
+        'out = "sounds"\n'
+        "[[sounds]]\n"
+        'id = "cue"\n'
+        'prompt = "felt piano"\n'
+        f"seconds = {seconds}\n"
+        f"start = {start}\n"
+        'source = "flow-music"\n'
+        f"{extra}",
+        encoding="utf-8",
+    )
+    return plan
+
+
+def test_flow_music_saves_complete_song_recuts_for_zero_and_archives_force(tmp_path: Path) -> None:
+    wav = _make_tiny_wav(3.0)
+    gen = _FakeFlowMusicComplete(wav)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0)
+    r1 = generate_sounds(plan, generator=gen)
+    assert _statuses(r1) == {"cue": "made"}
+    assert r1.spent == 5
+    sounds_dir = tmp_path / "sounds"
+    assert (sounds_dir / "cue.mp3").is_file()
+    assert (sounds_dir / "cue.full.wav").read_bytes() == wav
+    m1 = _manifest(plan)["sounds"]["cue"]
+    assert m1["full_sha256"] == hashlib.sha256(wav).hexdigest()
+    assert m1["clip_id"] == "c1"
+
+    # Re-cut with changed start & format="wav": 0 credits, zero generation requests.
+    plan2 = _write_music_plan(tmp_path, seconds=1.0, start=0.5, fmt="wav")
+    r2 = generate_sounds(plan2, generator=gen)
+    assert _statuses(r2) == {"cue": "kept"}
+    assert r2.spent == 0
+    assert gen.made == ["cue:v1"]
+    assert (sounds_dir / "cue.wav").is_file()
+    m2 = _manifest(plan2)["sounds"]["cue"]
+    assert m2["start"] == 0.5
+    assert m2["file"] == "cue.wav"
+
+    # Multiple --force runs keep flat previous_songs (no nested previous_songs).
+    gen.version = 2
+    r3 = generate_sounds(plan2, generator=gen, force=True)
+    assert _statuses(r3) == {"cue": "made"}
+    m3 = _manifest(plan2)["sounds"]["cue"]
+    assert m3["clip_id"] == "c2"
+    assert [p["clip_id"] for p in m3["previous_songs"]] == ["c1"]
+    assert "previous_songs" not in m3["previous_songs"][0]
+
+    gen.version = 3
+    generate_sounds(plan2, generator=gen, force=True)
+    m4 = _manifest(plan2)["sounds"]["cue"]
+    assert [p["clip_id"] for p in m4["previous_songs"]] == ["c1", "c2"]
+    assert all("previous_songs" not in p for p in m4["previous_songs"])
+
+
+def test_flow_music_restores_deleted_complete_file_and_stops_when_missing_remotely(
+    tmp_path: Path,
+) -> None:
+    wav = _make_tiny_wav(2.0)
+    gen = _FakeFlowMusicComplete(wav)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0)
+    generate_sounds(plan, generator=gen)
+    full_path = tmp_path / "sounds" / "cue.full.wav"
+    expected_sha = hashlib.sha256(wav).hexdigest()
+    full_path.unlink()
+
+    # Deleted locally -> restored for 0 credits, matching SHA-256.
+    r_restore = generate_sounds(plan, generator=gen)
+    assert _statuses(r_restore) == {"cue": "kept"}
+    assert r_restore.spent == 0
+    assert gen.made == ["cue:v1"]
+    assert gen.restored == ["cue"]
+    assert hashlib.sha256(full_path.read_bytes()).hexdigest() == expected_sha
+
+    # Missing both locally and remotely -> typed error charged="no", NEVER regenerates.
+    full_path.unlink()
+    gen.restore_error = ConfigurationError(
+        "cue: missing remotely", charged="no", next_action="fix_input"
+    )
+    r_miss = generate_sounds(plan, generator=gen)
+    assert _statuses(r_miss) == {"cue": "failed"}
+    assert r_miss.spent == 0
+    assert gen.made == ["cue:v1"]
+    assert isinstance(r_miss.halted, ConfigurationError)
+    assert r_miss.halted.charged == "no"
+    assert r_miss.halted.next_action == "fix_input"
+
+
+def test_legacy_flow_music_manifest_loads_and_restores_from_public_url(tmp_path: Path) -> None:
+    wav = _make_tiny_wav(2.0)
+    gen = _FakeFlowMusicComplete(wav)
+    sounds_dir = tmp_path / "sounds"
+    sounds_dir.mkdir()
+    legacy_manifest = {
+        "plan": "music.toml",
+        "last_run_spent": 5,
+        "sounds": {
+            "cue": {
+                "id": "cue",
+                "file": "cue.mp3",
+                "status": "made",
+                "source": "flow-music",
+                "prompt": "felt piano",
+                "licence": "terms",
+                "attribution": "",
+                "cost": {"amount": 5, "unit": "credits"},
+                "requested_seconds": 1.0,
+                "delivered_seconds": 1.0,
+                "public_url": "https://media.flowmusic.app/clips/legacy.wav",
+            }
+        },
+    }
+    (sounds_dir / "manifest.json").write_text(json.dumps(legacy_manifest), encoding="utf-8")
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.2)
+    report = generate_sounds(plan, generator=gen)
+    assert _statuses(report) == {"cue": "kept"}
+    assert report.spent == 0
+    assert gen.made == []
+    assert gen.restored == ["cue"]
+    assert (sounds_dir / "cue.full.wav").read_bytes() == wav
+    assert (sounds_dir / "cue.mp3").is_file()
+    updated = _manifest(plan)["sounds"]["cue"]
+    assert updated["full_file"] == "cue.full.wav"
+    assert updated["full_sha256"] == hashlib.sha256(wav).hexdigest()
+
+
+def test_flow_music_reuse_preserves_failed_attempts_and_prior_file_on_failure(
+    tmp_path: Path,
+) -> None:
+    wav = _make_tiny_wav(2.0)
+    gen = _FakeFlowMusicComplete(wav)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0, fmt="wav")
+    generate_sounds(plan, generator=gen)
+
+    # Inject a prior failed attempt into the manifest.
+    manifest_path = tmp_path / "sounds" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["sounds"]["cue"]["failed_attempts"] = [{"job": "old-job", "error": "boom"}]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    # Successful re-cut preserves failed_attempts.
+    plan2 = _write_music_plan(tmp_path, seconds=1.0, start=0.4, fmt="mp3")
+    generate_sounds(plan2, generator=gen)
+    m2 = _manifest(plan2)["sounds"]["cue"]
+    assert m2["failed_attempts"] == [{"job": "old-job", "error": "boom"}]
+    assert m2["file"] == "cue.mp3"
+
+    # Failed re-cut back to WAV with out-of-range start preserves prior cut filename ("cue.mp3").
+    plan3 = _write_music_plan(tmp_path, seconds=1.0, start=99.0, fmt="wav")
+    r3 = generate_sounds(plan3, generator=gen)
+    assert _statuses(r3) == {"cue": "failed"}
+    m3 = _manifest(plan3)["sounds"]["cue"]
+    assert m3["file"] == "cue.mp3"
+    assert m3["start"] == 0.4
+    assert m3["failed_attempts"] == [{"job": "old-job", "error": "boom"}]
+
+
+def test_flow_music_local_recut_skips_when_stopped(tmp_path: Path) -> None:
+    wav = _make_tiny_wav(2.0)
+    gen = _FakeFlowMusicComplete(wav)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0)
+    generate_sounds(plan, generator=gen)
+    plan2 = _write_music_plan(tmp_path, seconds=1.0, start=0.5)
+    report = generate_sounds(plan2, generator=gen, should_stop=lambda: True)
+    assert _statuses(report) == {"cue": "skipped"}
+    assert _manifest(plan2)["sounds"]["cue"]["start"] == 0.0
+
+
+def test_flow_music_collision_between_cut_and_complete_is_refused(tmp_path: Path) -> None:
+    plan = tmp_path / "collide.toml"
+    plan.write_text(
+        'out = "sounds"\n'
+        '[[sounds]]\nid = "cue"\nprompt = "a"\nseconds = 1\nsource = "flow-music"\n'
+        'format = "wav"\n'
+        '[[sounds]]\nid = "cue.full"\nprompt = "b"\nseconds = 1\nsource = "flow-music"\n'
+        'format = "wav"\n',
+        encoding="utf-8",
+    )
+    gen = _FakeFlowMusicComplete(_make_tiny_wav(2.0))
+    with pytest.raises(ConfigurationError, match="collides") as caught:
+        generate_sounds(plan, generator=gen)
+    assert caught.value.charged == "no"
+    assert gen.made == []
+
+
+def test_flow_music_failed_force_publish_keeps_prior_complete_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wav_a = _make_tiny_wav(2.0, freq=220.0)
+    wav_b = _make_tiny_wav(2.0, freq=440.0)
+    gen = _FakeFlowMusicComplete(wav_a)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0, fmt="wav")
+    generate_sounds(plan, generator=gen)
+    full_path = tmp_path / "sounds" / "cue.full.wav"
+    assert full_path.read_bytes() == wav_a
+
+    # Fail replacing the cut file during forced replacement.
+    real_replace = os.replace
+
+    def fail_cut(src: Path, dst: Path) -> None:
+        if Path(dst).name == "cue.wav":
+            raise PermissionError("locked")
+        real_replace(src, dst)
+
+    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", fail_cut)
+    gen.complete_bytes = wav_b
+    gen.version = 2
+    report = generate_sounds(plan, generator=gen, force=True)
+    assert _statuses(report) == {"cue": "failed"}
+    assert full_path.read_bytes() == wav_a
+    assert _manifest(plan)["sounds"]["cue"]["clip_id"] == "c1"
+
+
+def test_flow_music_failed_complete_save_recovers_without_regenerating(tmp_path: Path) -> None:
+    wav = _make_tiny_wav(2.0)
+    gen = _FakeFlowMusicComplete(wav)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0, fmt="wav")
+    sounds_dir = tmp_path / "sounds"
+    sounds_dir.mkdir()
+    # Force staging failure via a colliding directory name or patch _stage_complete_file.
+    import gflow_cli.services.sound_generation as sg
+
+    real_stage = sg._stage_complete_file
+
+    def fail_stage(*_a: Any, **_kw: Any) -> Any:
+        return None, None, ConfigurationError("disk full", charged="yes")
+
+    sg._stage_complete_file = fail_stage  # type: ignore[assignment]
+    try:
+        r1 = generate_sounds(plan, generator=gen)
+    finally:
+        sg._stage_complete_file = real_stage  # type: ignore[assignment]
+    assert _statuses(r1) == {"cue": "failed"}
+    assert gen.made == ["cue:v1"]
+    m1 = _manifest(plan)["sounds"]["cue"]
+    assert "clip_id" not in m1
+    assert m1["failed_attempts"][0]["clip_id"] == "c1"
+
+    # Next run recovers from failed_attempts for 0 credits instead of regenerating.
+    r2 = generate_sounds(plan, generator=gen)
+    assert _statuses(r2) == {"cue": "kept"}
+    assert gen.made == ["cue:v1"]
+    assert gen.restored == ["cue"]
+    m2 = _manifest(plan)["sounds"]["cue"]
+    assert m2["clip_id"] == "c1"
+    assert "failed_attempts" not in m2
+
+
+def test_flow_music_failed_force_stage_preserves_active_song_provenance(tmp_path: Path) -> None:
+    wav_a = _make_tiny_wav(2.0, freq=220.0)
+    wav_b = _make_tiny_wav(2.0, freq=440.0)
+    gen = _FakeFlowMusicComplete(wav_a)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0, fmt="wav")
+    generate_sounds(plan, generator=gen)
+    full_path = tmp_path / "sounds" / "cue.full.wav"
+
+    import gflow_cli.services.sound_generation as sg
+
+    real_stage = sg._stage_complete_file
+
+    def fail_stage(*_a: Any, **_kw: Any) -> Any:
+        return None, None, ConfigurationError("disk full", charged="yes")
+
+    gen.complete_bytes = wav_b
+    gen.version = 2
+    sg._stage_complete_file = fail_stage  # type: ignore[assignment]
+    try:
+        r2 = generate_sounds(plan, generator=gen, force=True)
+    finally:
+        sg._stage_complete_file = real_stage  # type: ignore[assignment]
+    assert _statuses(r2) == {"cue": "failed"}
+    assert full_path.read_bytes() == wav_a
+    m2 = _manifest(plan)["sounds"]["cue"]
+    assert m2["clip_id"] == "c1"
+    assert m2["failed_attempts"][0]["clip_id"] == "c2"
+
+
+def test_flow_music_failed_complete_rename_stays_pending_and_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wav_a = _make_tiny_wav(2.0, freq=220.0)
+    wav_b = _make_tiny_wav(2.0, freq=440.0)
+    gen = _FakeFlowMusicComplete(wav_a)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0, fmt="wav")
+    generate_sounds(plan, generator=gen)
+    full_path = tmp_path / "sounds" / "cue.full.wav"
+
+    real_replace = os.replace
+    fail_once = True
+
+    def fail_full_rename(src: Path, dst: Path) -> None:
+        nonlocal fail_once
+        if fail_once and Path(dst).name == "cue.full.wav":
+            fail_once = False
+            raise PermissionError("locked")
+        real_replace(src, dst)
+
+    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", fail_full_rename)
+    gen.complete_bytes = wav_b
+    gen.version = 2
+    r2 = generate_sounds(plan, generator=gen, force=True)
+    assert _statuses(r2) == {"cue": "pending"}
+    assert _manifest(plan)["sounds"]["cue"]["status"] == "pending"
+    assert full_path.read_bytes() == wav_a
+
+    # Retry finishes renaming the staged complete file and archives c1.
+    r3 = generate_sounds(plan, generator=gen)
+    assert _statuses(r3) == {"cue": "kept"}
+    assert gen.made == ["cue:v1", "cue:v2"]
+    assert full_path.read_bytes() == wav_b
+    m3 = _manifest(plan)["sounds"]["cue"]
+    assert m3["clip_id"] == "c2"
+    assert [p["clip_id"] for p in m3["previous_songs"]] == ["c1"]
+
+
+def test_flow_music_recovery_skips_active_non_remote_song_and_checks_digest(
+    tmp_path: Path,
+) -> None:
+    wav_a = _make_tiny_wav(2.0, freq=220.0)
+    wav_b = _make_tiny_wav(2.0, freq=440.0)
+    gen = _FakeFlowMusicComplete(wav_b)
+    sounds_dir = tmp_path / "sounds"
+    sounds_dir.mkdir()
+    # 1) Active non-flow-music song exists -> must NOT recover a failed replacement over it.
+    (sounds_dir / "cue.mp3").write_bytes(b"active-audio")
+    manifest_path = sounds_dir / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "plan": "music.toml",
+                "sounds": {
+                    "cue": {
+                        "id": "cue",
+                        "file": "cue.mp3",
+                        "status": "failed",
+                        "source": "elevenlabs",
+                        "prompt": "old",
+                        "licence": "terms",
+                        "attribution": "",
+                        "cost": {"amount": 20, "unit": "credits"},
+                        "requested_seconds": 1.0,
+                        "delivered_seconds": 1.0,
+                        "public_url": None,
+                        "failed_attempts": [
+                            {
+                                "source": "flow-music",
+                                "clip_id": "c2",
+                                "audio_url": "https://media.flowmusic.app/clips/c2.wav",
+                                "full_file": "cue.full.wav",
+                                "full_sha256": hashlib.sha256(wav_b).hexdigest(),
+                            }
+                        ],
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0)
+    r1 = generate_sounds(plan, generator=gen)
+    assert _statuses(r1) == {"cue": "kept"}
+    assert (sounds_dir / "cue.mp3").read_bytes() == b"active-audio"
+    assert gen.restored == []
+
+    # 2) No active song, but cue.full.wav holds wrong bytes -> restores instead of reusing.
+    (sounds_dir / "cue.mp3").unlink()
+    (sounds_dir / "cue.full.wav").write_bytes(wav_a)
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "plan": "music.toml",
+                "sounds": {
+                    "cue": {
+                        "id": "cue",
+                        "file": "cue.mp3",
+                        "status": "failed",
+                        "failed_attempts": [
+                            {
+                                "source": "flow-music",
+                                "prompt": "felt piano",
+                                "licence": "terms",
+                                "attribution": "",
+                                "cost": None,
+                                "requested_seconds": 1.0,
+                                "delivered_seconds": 0.0,
+                                "public_url": "https://media.flowmusic.app/clips/c2.wav",
+                                "clip_id": "c2",
+                                "audio_url": "https://media.flowmusic.app/clips/c2.wav",
+                                "full_file": "cue.full.wav",
+                                "full_sha256": hashlib.sha256(wav_b).hexdigest(),
+                            }
+                        ],
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    r2 = generate_sounds(plan, generator=gen)
+    assert _statuses(r2) == {"cue": "kept"}
+    assert gen.restored == ["cue"]
+    assert (sounds_dir / "cue.full.wav").read_bytes() == wav_b
+
+
+def test_flow_music_interrupted_force_settlement_preserves_previous_songs(
+    tmp_path: Path,
+) -> None:
+    wav_a = _make_tiny_wav(2.0, freq=220.0)
+    wav_b = _make_tiny_wav(2.0, freq=440.0)
+    gen = _FakeFlowMusicComplete(wav_a)
+    plan = _write_music_plan(tmp_path, seconds=1.0, start=0.0, fmt="wav")
+    generate_sounds(plan, generator=gen)
+
+    # Wrap generate to attach a settle_cost that interrupts after _publish replaced the file.
+    gen.complete_bytes = wav_b
+    gen.version = 2
+    real_generate = gen.generate
+
+    def interrupting_generate(sound: Sound) -> GeneratedSound:
+        made = real_generate(sound)
+
+        def boom() -> Cost | None:
+            raise KeyboardInterrupt
+
+        return GeneratedSound(
+            made.audio_bytes,
+            made.provenance,
+            settle_cost=boom,
+            complete_audio=made.complete_audio,
+            complete_ext=made.complete_ext,
+        )
+
+    gen.generate = interrupting_generate  # type: ignore[method-assign]
+    with pytest.raises(KeyboardInterrupt):
+        generate_sounds(plan, generator=gen, force=True)
+
+    # Retry resumes pending cut & preserves c1 in previous_songs without duplicates.
+    gen.generate = real_generate  # type: ignore[method-assign]
+    r2 = generate_sounds(plan, generator=gen)
+    assert _statuses(r2) == {"cue": "kept"}
+    assert gen.made == ["cue:v1", "cue:v2"]
+    m2 = _manifest(plan)["sounds"]["cue"]
+    assert m2["clip_id"] == "c2"
+    assert [p["clip_id"] for p in m2["previous_songs"]] == ["c1"]

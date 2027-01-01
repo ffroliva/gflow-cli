@@ -47,6 +47,22 @@ class ElevenLabsSoundGenerator:
                 charged="no",
                 remediation_hint="Set the sound's seconds between 0.5 and 30.",
             )
+        if sound.start > 0:
+            raise ConfigurationError(
+                f"{sound.id}: ElevenLabs does not support 'start'; omit it or set it to 0.",
+                charged="no",
+                remediation_hint=(
+                    "Remove start from ElevenLabs sounds; only flow-music supports it."
+                ),
+            )
+        if sound.format == "wav":
+            raise ConfigurationError(
+                f"{sound.id}: ElevenLabs does not support 'format = \"wav\"'; use 'mp3'.",
+                charged="no",
+                remediation_hint=(
+                    "Remove format or set it to 'mp3'; only flow-music supports 'wav'."
+                ),
+            )
 
     def expected_cost(self, sound: Sound) -> int:
         return math.ceil(sound.seconds * _CREDITS_PER_SECOND)

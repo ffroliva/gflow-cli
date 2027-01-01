@@ -75,7 +75,7 @@ def main() -> None:
         generator = fm.FlowMusicSoundGenerator(poll_timeout_s=300)
         if song.get("operation_id"):
             generator._wait_for_operation(client, song["operation_id"])
-        audio = generator._wait_for_clip_url(client, song["clip_id"])
+        audio = generator._wait_for_clip(client, song["clip_id"]).audio_url
         print(f"clip ready after {time.monotonic() - start:.1f}s", audio)
         for _ in range(30):  # the debit can land after the clip
             after = fm._read_tokens_best_effort(client)

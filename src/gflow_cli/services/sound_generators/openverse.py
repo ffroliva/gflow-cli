@@ -70,6 +70,20 @@ class OpenverseSoundGenerator:
                 charged="no",
                 remediation_hint="Remove the influence field from Openverse sounds.",
             )
+        if sound.start > 0:
+            raise ConfigurationError(
+                f"{sound.id}: Openverse does not support 'start'; omit it or set it to 0.",
+                charged="no",
+                remediation_hint="Remove start from Openverse sounds; only flow-music supports it.",
+            )
+        if sound.format == "wav":
+            raise ConfigurationError(
+                f"{sound.id}: Openverse does not support 'format = \"wav\"'; use 'mp3'.",
+                charged="no",
+                remediation_hint=(
+                    "Remove format or set it to 'mp3'; only flow-music supports 'wav'."
+                ),
+            )
         if not math.isfinite(sound.seconds):
             raise ConfigurationError(
                 f"{sound.id}: seconds must be a finite number.",

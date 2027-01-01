@@ -25,16 +25,19 @@ Measured for Lyria 4 (#2376, 2026-12-31, scripts/dev/spike_flow_music_lyria4.py)
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 import time
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -58,10 +61,10 @@ from gflow_cli.errors import (
 )
 from gflow_cli.redaction import redact_sensitive_text
 from gflow_cli.services.sound_generators._audio_fit import (
-    fit_audio_to_mp3,
+    fit_audio_with_duration,
     require_audio_transcoder,
 )
-from gflow_cli.services.sound_plan import Cost, Provenance, Sound
+from gflow_cli.services.sound_plan import SUPPORTED_FORMATS, Cost, Provenance, Sound
 from gflow_cli.services.speech_ports import GeneratedSound, GenerationStoppedError
 
 _EXPECTED_CREDITS_PER_SONG = 5
@@ -89,6 +92,33 @@ _PUBLIC_CLIPS_HINT = (
     "that Flow Music clips are reachable by public URL."
 )
 _LOGIN_HINT = "Run `gflow auth login --music` to sign in or refresh your Flow Music session."
+_ALLOWED_AUDIO_EXTS = frozenset({".wav", ".mp3", ".m4a", ".ogg", ".flac", ".webm"})
+_CONTENT_TYPE_EXTS: dict[str, str] = {
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/wave": "wav",
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "audio/mp4": "m4a",
+    "audio/x-m4a": "m4a",
+    "audio/ogg": "ogg",
+    "audio/flac": "flac",
+    "audio/webm": "webm",
+}
+_MISSING_RESTORE_HINT = (
+    "Restore the file from backup, or run with --force to generate a new song (5 credits)."
+)
+
+
+@dataclass(frozen=True)
+class _ClipMetadata:
+    clip_id: str
+    audio_url: str
+    wav_url: str | None = None
+    duration_seconds: float | None = None
+    title: str | None = None
+    model: str | None = None
+    lyrics: str | None = None
 
 
 @dataclass(frozen=True)
@@ -117,6 +147,18 @@ class FlowMusicSoundGenerator:
                 f"{sound.id}: Flow Music does not support 'influence'; omit it.",
                 charged="no",
                 remediation_hint="Remove the influence field from Flow Music sounds.",
+            )
+        if isinstance(sound.start, bool) or not math.isfinite(sound.start) or sound.start < 0:
+            raise ConfigurationError(
+                f"{sound.id}: start must be a finite number of 0 or more.",
+                charged="no",
+                remediation_hint="Set start to 0 or a positive offset in seconds.",
+            )
+        if sound.format is not None and sound.format not in SUPPORTED_FORMATS:
+            raise ConfigurationError(
+                f"{sound.id}: unsupported format {sound.format!r}.",
+                charged="no",
+                remediation_hint="Use 'mp3' or 'wav'.",
             )
         if not self.allow_public_clips:
             raise ConfigurationError(
@@ -152,24 +194,98 @@ class FlowMusicSoundGenerator:
                 ret, _ = self._follow_stream(client, job_id, _SONG_TOOL, charged="maybe")
                 op_id, clip_id = _extract_job_ids(ret)
                 self._wait_for_operation(client, op_id)
-                audio_url = self._wait_for_clip_url(client, clip_id)
-                clip_urls.append(audio_url)
-                raw_audio = self._download_public_audio(audio_url)
-                mp3_bytes, delivered_seconds = fit_audio_to_mp3(raw_audio, sound.seconds)
+                meta = self._wait_for_clip(client, clip_id)
+                clip_urls.append(meta.audio_url)
+                want_wav = sound.effective_format == "wav" and meta.wav_url is not None
+                download_url = meta.wav_url if want_wav and meta.wav_url else meta.audio_url
+                raw_audio, content_type = self._download_public_audio(download_url)
+                complete_ext = _audio_ext(
+                    download_url, content_type, fallback="wav" if want_wav else "m4a"
+                )
+                full_sha256 = hashlib.sha256(raw_audio).hexdigest()
+                generated_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+                base_prov = Provenance(
+                    source="flow-music",
+                    prompt=sound.prompt,
+                    licence=_LICENCE,
+                    attribution="",
+                    cost=None,  # debited seconds later: see settle_cost
+                    requested_seconds=sound.seconds,
+                    delivered_seconds=0.0,
+                    public_url=meta.audio_url,
+                    clip_id=meta.clip_id,
+                    audio_url=meta.audio_url,
+                    wav_url=meta.wav_url,
+                    full_file=sound.full_file_name(complete_ext),
+                    full_duration_seconds=meta.duration_seconds,
+                    full_sha256=full_sha256,
+                    title=meta.title,
+                    model=meta.model or _SELECTED_MODEL,
+                    lyrics=meta.lyrics,
+                    generated_at=generated_at,
+                    start=sound.start,
+                )
+                try:
+                    trimmed_bytes, delivered_seconds, measured_full = fit_audio_with_duration(
+                        raw_audio,
+                        sound.seconds,
+                        start_seconds=sound.start,
+                        output_format=sound.effective_format,
+                    )
+                except GFlowError as exc:
+                    # Preserve the downloaded song and restoration metadata so a retry recuts.
+                    vars(exc)["accepted_provenance"] = base_prov
+                    vars(exc)["complete_audio"] = raw_audio
+                    vars(exc)["complete_ext"] = complete_ext
+                    raise
+        full_duration = (
+            meta.duration_seconds if meta.duration_seconds is not None else measured_full
+        )
         return GeneratedSound(
-            mp3_bytes,
-            Provenance(
-                source="flow-music",
-                prompt=sound.prompt,
-                licence=_LICENCE,
-                attribution="",
-                cost=None,  # debited seconds later: see settle_cost
-                requested_seconds=sound.seconds,
+            trimmed_bytes,
+            replace(
+                base_prov,
                 delivered_seconds=delivered_seconds,
-                public_url=audio_url,
+                full_duration_seconds=full_duration,
             ),
             settle_cost=lambda: self._settled_cost(session, tokens_before),
+            complete_audio=raw_audio,
+            complete_ext=complete_ext,
         )
+
+    def restore_complete_audio(
+        self, sound: Sound, earlier: Mapping[str, Any]
+    ) -> tuple[bytes, str, dict[str, Any]]:
+        """Restore a missing complete song for 0 credits; never regenerates."""
+        prefer_wav = _is_wav_filename(earlier.get("full_file"))
+        url = _candidate_restore_url(earlier, prefer_wav=prefer_wav)
+        raw_audio: bytes | None = None
+        content_type: str | None = None
+        used_url = url
+        updates: dict[str, Any] = {}
+        if url is not None:
+            raw_audio, content_type = self._try_download_free(url)
+        if raw_audio is None:
+            refreshed = self._refresh_clip_for_restore(earlier.get("clip_id"))
+            if refreshed is not None:
+                refresh_url = (
+                    refreshed.wav_url if (prefer_wav and refreshed.wav_url) else refreshed.audio_url
+                )
+                raw_audio, content_type = self._try_download_free(refresh_url)
+                if raw_audio is not None:
+                    used_url = refresh_url
+                    updates = _restore_metadata_updates(refreshed)
+        if raw_audio is None or used_url is None:
+            raise ConfigurationError(
+                f"{sound.id}: Flow Music song is missing locally and could not be restored "
+                "from Flow Music.",
+                charged="no",
+                next_action="fix_input",
+                remediation_hint=_MISSING_RESTORE_HINT,
+            )
+        _verify_restore_sha256(sound, raw_audio, earlier.get("full_sha256"))
+        ext = _preserved_or_detected_ext(earlier.get("full_file"), used_url, content_type)
+        return raw_audio, ext, updates
 
     def _resolved_profile_dir(self) -> Path:
         if self.profile_dir is not None:
@@ -350,15 +466,15 @@ class FlowMusicSoundGenerator:
                 )
             self.sleep(self.poll_interval_s)
 
-    def _wait_for_clip_url(self, client: httpx.Client, clip_id: str) -> str:
-        """The clip's URL. The operation is complete, so every failure here was billed."""
+    def _wait_for_clip(self, client: httpx.Client, clip_id: str) -> _ClipMetadata:
+        """The clip's metadata. The operation is complete, so every failure here was billed."""
         try:
-            return self._poll_clip_url(client, clip_id)
+            return self._poll_clip(client, clip_id)
         except GFlowError as exc:
             exc.charged = "yes"
             raise
 
-    def _poll_clip_url(self, client: httpx.Client, clip_id: str) -> str:
+    def _poll_clip(self, client: httpx.Client, clip_id: str) -> _ClipMetadata:
         deadline = time.monotonic() + self.poll_timeout_s
         while True:
             reply = _send(
@@ -367,22 +483,9 @@ class FlowMusicSoundGenerator:
                 charged_on_error="yes",
             )
             _check_status(reply, charged="yes")
-            body = _json_dict(reply, charged="yes")
-            clips_raw: Any = body.get("clips")
-            clip_raw: Any = (
-                cast(dict[str, Any], clips_raw).get(clip_id)
-                if isinstance(clips_raw, dict)
-                else None
-            )
-            if isinstance(clip_raw, dict):
-                clip = cast(dict[str, Any], clip_raw)
-                dur: Any = clip.get("duration")
-                done = (
-                    isinstance(dur, dict) and cast(dict[str, Any], dur).get("status") == "completed"
-                )
-                url: Any = clip.get("audio_url")
-                if done and isinstance(url, str) and url.startswith("https://"):
-                    return url
+            meta = _extract_clip_from_response(_json_dict(reply, charged="yes"), clip_id)
+            if meta is not None:
+                return meta
             if time.monotonic() >= deadline:
                 raise TransportTimeoutError(
                     f"Flow Music clip {clip_id} did not publish an audio URL in time.",
@@ -391,7 +494,59 @@ class FlowMusicSoundGenerator:
                 )
             self.sleep(self.poll_interval_s)
 
-    def _download_public_audio(self, audio_url: str) -> bytes:
+    def _refresh_clip_for_restore(self, clip_id: Any) -> _ClipMetadata | None:
+        if not isinstance(clip_id, str) or not clip_id:
+            return None
+        try:
+            pdir = self._resolved_profile_dir()
+            session = ensure_valid_music_session(pdir, transport=self.transport)
+            reply = self._post_clips_free(session, clip_id)
+            if reply.status_code == 401:
+                session = ensure_valid_music_session(
+                    pdir, transport=self.transport, force_refresh=True
+                )
+                reply = self._post_clips_free(session, clip_id)
+        except (GFlowError, httpx.HTTPError):
+            return None
+        if reply.status_code != 200:
+            return None
+        try:
+            body: Any = reply.json()
+        except ValueError:
+            return None
+        return (
+            _extract_clip_from_response(cast(dict[str, Any], body), clip_id)
+            if isinstance(body, dict)
+            else None
+        )
+
+    def _post_clips_free(self, session: FlowMusicSession, clip_id: str) -> httpx.Response:
+        with _api_client(session, self.transport) as client:
+            return client.post(f"{FLOW_MUSIC_SITE}/__api/clips", json={"clip_ids": [clip_id]})
+
+    def _try_download_free(self, url: str) -> tuple[bytes | None, str | None]:
+        if not url.startswith("https://"):
+            return None, None
+        try:
+            with httpx.Client(
+                follow_redirects=False, timeout=_HTTP_TIMEOUT, transport=self.transport
+            ) as plain:
+                reply = plain.get(url)
+        except httpx.HTTPError:
+            return None, None
+        if reply.status_code != 200 or not reply.content:
+            return None, None
+        return reply.content, reply.headers.get("content-type")
+
+    def _download_public_audio(
+        self, audio_url: str, *, charged: Charged = "yes"
+    ) -> tuple[bytes, str | None]:
+        if not audio_url.startswith("https://"):
+            raise ConfigurationError(
+                "Flow Music clip URL must use https://.",
+                charged=charged,
+                remediation_hint="Download the clip from www.flowmusic.app or retry.",
+            )
         # Plain client with NO Authorization header so bearer tokens never leave flowmusic.app.
         with httpx.Client(
             follow_redirects=False, timeout=_HTTP_TIMEOUT, transport=self.transport
@@ -399,16 +554,16 @@ class FlowMusicSoundGenerator:
             reply = _send(
                 lambda: plain.get(audio_url),
                 action="downloading Flow Music audio",
-                charged_on_error="yes",
+                charged_on_error=charged,
             )
-        _check_status(reply, charged="yes")
+        _check_status(reply, charged=charged)
         if not reply.content:
             raise ConfigurationError(
                 "Flow Music audio download returned empty bytes.",
-                charged="yes",
+                charged=charged,
                 remediation_hint="Download the clip from www.flowmusic.app or retry.",
             )
-        return reply.content
+        return reply.content, reply.headers.get("content-type")
 
 
 @contextmanager
@@ -695,3 +850,107 @@ def _compute_cost(tokens_before: int | None, tokens_after: int | None) -> Cost |
     if delta != _EXPECTED_CREDITS_PER_SONG * _TOKENS_PER_CREDIT:
         return None
     return Cost(_EXPECTED_CREDITS_PER_SONG, "credits")
+
+
+def _extract_clip_from_response(body: Mapping[str, Any], clip_id: str) -> _ClipMetadata | None:
+    clips_raw: Any = body.get("clips")
+    if not isinstance(clips_raw, dict):
+        return None
+    clip_raw: Any = cast(dict[str, Any], clips_raw).get(clip_id)
+    if not isinstance(clip_raw, dict):
+        return None
+    return _extract_clip_metadata(clip_id, cast(dict[str, Any], clip_raw))
+
+
+def _extract_clip_metadata(clip_id: str, clip: dict[str, Any]) -> _ClipMetadata | None:
+    dur: Any = clip.get("duration")
+    if not isinstance(dur, dict):
+        return None
+    dur_dict = cast(dict[str, Any], dur)
+    if dur_dict.get("status") != "completed":
+        return None
+    audio_url: Any = clip.get("audio_url")
+    if not isinstance(audio_url, str) or not audio_url.startswith("https://"):
+        return None
+    raw_val: Any = dur_dict.get("value")
+    duration_seconds = (
+        round(float(raw_val), 3)
+        if isinstance(raw_val, (int, float))
+        and not isinstance(raw_val, bool)
+        and math.isfinite(raw_val)
+        and raw_val > 0
+        else None
+    )
+    raw_wav: Any = clip.get("wav_url")
+    wav_url = raw_wav if isinstance(raw_wav, str) and raw_wav.startswith("https://") else None
+    return _ClipMetadata(
+        clip_id=clip_id,
+        audio_url=audio_url,
+        wav_url=wav_url,
+        duration_seconds=duration_seconds,
+        title=_non_empty_str(clip.get("title")),
+        model=_non_empty_str(clip.get("model")),
+        lyrics=_non_empty_str(clip.get("lyrics")),
+    )
+
+
+def _non_empty_str(value: Any) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _audio_ext(url: str, content_type: str | None, *, fallback: str) -> str:
+    suffix = Path(urlsplit(url).path).suffix.lower()
+    if suffix in _ALLOWED_AUDIO_EXTS:
+        return suffix.lstrip(".")
+    if content_type:
+        mime = content_type.split(";", 1)[0].strip().lower()
+        if mime in _CONTENT_TYPE_EXTS:
+            return _CONTENT_TYPE_EXTS[mime]
+    return fallback
+
+
+def _is_wav_filename(name: Any) -> bool:
+    return isinstance(name, str) and name.lower().endswith(".wav")
+
+
+def _candidate_restore_url(earlier: Mapping[str, Any], *, prefer_wav: bool) -> str | None:
+    keys = (
+        ("wav_url", "audio_url", "public_url")
+        if prefer_wav
+        else ("audio_url", "public_url", "wav_url")
+    )
+    for key in keys:
+        value: Any = earlier.get(key)
+        if isinstance(value, str) and value.startswith("https://"):
+            return value
+    return None
+
+
+def _restore_metadata_updates(meta: _ClipMetadata) -> dict[str, Any]:
+    updates: dict[str, Any] = {"audio_url": meta.audio_url, "public_url": meta.audio_url}
+    if meta.wav_url is not None:
+        updates["wav_url"] = meta.wav_url
+    if meta.duration_seconds is not None:
+        updates["full_duration_seconds"] = meta.duration_seconds
+    return updates
+
+
+def _verify_restore_sha256(sound: Sound, raw_audio: bytes, expected: Any) -> None:
+    if not isinstance(expected, str) or not expected:
+        return
+    actual = hashlib.sha256(raw_audio).hexdigest()
+    if actual != expected:
+        raise ConfigurationError(
+            f"{sound.id}: restored complete audio SHA-256 does not match the manifest.",
+            charged="no",
+            next_action="fix_input",
+            remediation_hint=_MISSING_RESTORE_HINT,
+        )
+
+
+def _preserved_or_detected_ext(full_file: Any, url: str, content_type: str | None) -> str:
+    if isinstance(full_file, str) and "/" not in full_file and "\\" not in full_file:
+        suffix = Path(full_file).suffix.lower()
+        if suffix in _ALLOWED_AUDIO_EXTS:
+            return suffix.lstrip(".")
+    return _audio_ext(url, content_type, fallback="m4a")
