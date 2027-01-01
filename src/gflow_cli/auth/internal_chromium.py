@@ -180,6 +180,106 @@ async def open_sign_in_page(page: Any) -> None:
         await page.goto(GEMINI_URL, wait_until="domcontentloaded", timeout=60_000)
 
 
+async def _probe_login_step(
+    ctx: Any,
+    page: Any,
+    strategy_name: str,
+    *,
+    raise_on_close: bool,
+    recheck_pending: bool,
+) -> tuple[str, FlowSessionStatus | None, bool]:
+    """Run one login poll iteration; returns ``(action, status, recheck_pending)``."""
+    # Liveness FIRST: the host guard below can return without touching Playwright.
+    if page.is_closed():
+        return "closed", None, recheck_pending
+    if _is_google_rejected_browser_page(page):
+        raise AuthBrowserRejectedError
+    # Do not hit `/fx/api/auth/session` mid-callback (it can clobber PKCE cookies).
+    if not _is_safe_to_probe_session(page):
+        return "continue", None, recheck_pending
+
+    cookies = await ctx.cookies()
+    google_session = any(c.get("name") == "SAPISID" for c in cookies)
+    resp = await page.request.get(SESSION_API_URL, timeout=15_000)
+    status = evaluate_session_response(
+        resp.status,
+        await resp.text(),
+        google_session=google_session,
+        source=strategy_name,
+    )
+    migrated_stop = (
+        not raise_on_close
+        and status.outcome is FlowSessionOutcome.GOOGLE_SESSION_ONLY
+        and has_migrated_app_session(cookies)
+    )
+    if (
+        status.outcome is FlowSessionOutcome.AUTHENTICATED or migrated_stop
+    ) and await _landed_on_public_page(page):
+        if not recheck_pending:
+            logger.warning("auth_login_identity_recheck_pending", strategy=strategy_name)
+            _console.print(
+                "\n[bold yellow]Google wants to confirm it's you.[/bold yellow] "
+                "Flow sent this account to its public page. Press the page's main "
+                "button and finish Google's check (it asks for your password). "
+                "Keep the window open: gflow closes it once the Flow app loads.",
+            )
+        return "continue", None, True
+    if status.outcome is FlowSessionOutcome.AUTHENTICATED:
+        logger.info(
+            "auth_flow_session_verified",
+            strategy=strategy_name,
+            source=status.source,
+            user_email=status.user_email,
+            probe="in_context",
+        )
+        return "done", status, recheck_pending
+    if migrated_stop:
+        logger.info(
+            "auth_login_migrated_session_detected",
+            strategy=strategy_name,
+            probe="migrated_cookies",
+        )
+        return "done", status, recheck_pending
+    return "continue", None, recheck_pending
+
+
+def _raise_login_incomplete(
+    *,
+    timed_out: bool,
+    timeout_seconds: int,
+    recheck_pending: bool,
+    raise_on_close: bool,
+    strategy_name: str,
+) -> None:
+    if timed_out:
+        if recheck_pending:
+            msg = f"Google's identity check was not completed within {timeout_seconds}s."
+            raise IdentityRecheckPendingError(msg)
+        msg = f"Flow sign-in not completed within {timeout_seconds}s."
+        raise AuthLoginTimeoutError(
+            msg,
+            remediation_hint=(
+                "Run `gflow auth login` again and continue until the Flow "
+                "editor loads. Set GFLOW_CLI_AUTH_LOGIN_TIMEOUT higher if "
+                f"needed (current: {timeout_seconds}s)."
+            ),
+        )
+    if recheck_pending:
+        logger.warning("auth_login_closed_during_identity_recheck", strategy=strategy_name)
+        msg = "Chrome was closed while Google still wanted this account to confirm it's you."
+        raise IdentityRecheckPendingError(msg)
+    if raise_on_close:
+        msg = "Browser closed before the Flow editor sign-in was verified."
+        raise AuthLoginTimeoutError(
+            msg,
+            remediation_hint=(
+                "Complete the Flow sign-in — until the editor loads — "
+                "before closing the browser. Run `gflow auth login` to retry."
+            ),
+        )
+    logger.info("auth_login_browser_closed_by_user", strategy=strategy_name)
+
+
 async def poll_session_until_authenticated(
     ctx: Any,
     page: Any,
@@ -193,26 +293,16 @@ async def poll_session_until_authenticated(
     Returns the status that ended the wait, or None when the browser closed
     first. The STATUS, not the email: a session can be proven without a label
     (the migrated-host stop signal below has no email to report), and returning
-    a bare ``str | None`` made those two cases indistinguishable — the caller
-    read "no email" as "window closed" and skipped both the "Signed in" notice
-    and the cookie-flush wait for a login that had in fact just succeeded.
+    a bare ``str | None`` made those two cases indistinguishable.
 
     Raises ``AuthBrowserRejectedError`` if Google rejects the browser.
     Raises ``AuthLoginTimeoutError`` if the timeout elapses, and — when
     ``raise_on_close`` — also when the browser closes before authentication is
     verified.
 
-    ``raise_on_close=False`` means "I own a fallback oracle": both login strategies
-    re-check the on-disk store with ``verify_flow_profile`` (the internal one since
-    #1026). Three releases told users to close the window themselves, so doing so
-    must not turn a successful login red — and, for the same reason, only such a
-    caller may stop on the migrated-host signal below, which ends a wait without
-    claiming to have authenticated anything.
-
-    The one exception to "a close returns None": a window closed while Flow is still
-    routing the account to `/about` (#902) raises ``IdentityRecheckPendingError``
-    whatever ``raise_on_close`` says. The fallback oracle reads the same healthy
-    cookies and would report the login a success.
+    ``raise_on_close=False`` means the caller owns a fallback oracle
+    (``verify_flow_profile``). Closing while Flow routes to `/about` (#902)
+    always raises ``IdentityRecheckPendingError``.
     """
     timeout_at = asyncio.get_running_loop().time() + timeout_seconds
     success = False
@@ -221,120 +311,22 @@ async def poll_session_until_authenticated(
 
     while asyncio.get_running_loop().time() < timeout_at:
         try:
-            # Liveness FIRST, because the host guard below can `continue` without
-            # touching Playwright at all. A user who abandons a 2FA challenge closes
-            # the window while still on accounts.google.com, so the guard short-circuits
-            # every iteration, nothing raises, and the close is never noticed: measured
-            # as a full run to the deadline with the session endpoint touched 0 times.
-            # Reactive detection via `except PlaywrightError` only works once some
-            # operation actually runs, which on the Google host it never does.
-            if page.is_closed():
-                break
-
-            if _is_google_rejected_browser_page(page):
-                raise AuthBrowserRejectedError
-
-            # Do not touch the session endpoint while a sign-in is in flight.
-            # `/fx/api/auth/session` is a NextAuth route that can rotate session
-            # cookies, and a poll landing mid-callback can clobber the `state`/PKCE
-            # cookies the callback needs — observed live 2026-09-08 as
-            # `labs.google/fx/api/auth/signin?error=OAuthCallback`, a sign-in that
-            # failed and then timed out at 600 s. The spike that signed in twice
-            # never made this request at all: it read the jar locally over CDP.
-            #
-            # A HOST check alone does not do this. NextAuth's callback runs on the
-            # app's own origin, so `/fx/api/auth/callback/google` passes any
-            # labs.google test — see `_is_safe_to_probe_session`, which excludes the
-            # auth routes as well as the host.
-            if not _is_safe_to_probe_session(page):
-                await asyncio.sleep(POLL_INTERVAL_SECONDS)
-                continue
-
-            cookies = await ctx.cookies()
-            google_session = any(c.get("name") == "SAPISID" for c in cookies)
-            resp = await page.request.get(SESSION_API_URL, timeout=15_000)
-            status = evaluate_session_response(
-                resp.status,
-                await resp.text(),
-                google_session=google_session,
-                source=strategy_name,
+            action, status, recheck_pending = await _probe_login_step(
+                ctx,
+                page,
+                strategy_name,
+                raise_on_close=raise_on_close,
+                recheck_pending=recheck_pending,
             )
-            migrated_stop = (
-                not raise_on_close
-                and status.outcome is FlowSessionOutcome.GOOGLE_SESSION_ONLY
-                and has_migrated_app_session(cookies)
-            )
-            # #902: a session that probes healthy can still be one Flow refuses to
-            # serve. When Google wants the account to "Confirm it's you", the cookies
-            # stay valid and Flow hops to `/about` client-side, AFTER this probe has
-            # answered. Closing on the probe alone reported `[OK]` on an account that
-            # stayed broken. So look at where the page lands before ending the wait.
-            if (
-                status.outcome is FlowSessionOutcome.AUTHENTICATED or migrated_stop
-            ) and await _landed_on_public_page(page):
-                if not recheck_pending:
-                    logger.warning("auth_login_identity_recheck_pending", strategy=strategy_name)
-                    _console.print(
-                        "\n[bold yellow]Google wants to confirm it's you.[/bold yellow] "
-                        "Flow sent this account to its public page. Press the page's main "
-                        "button and finish Google's check (it asks for your password). "
-                        "Keep the window open: gflow closes it once the Flow app loads.",
-                    )
-                recheck_pending = True
-            elif status.outcome is FlowSessionOutcome.AUTHENTICATED:
-                logger.info(
-                    "auth_flow_session_verified",
-                    strategy=strategy_name,
-                    source=status.source,
-                    user_email=status.user_email,
-                    # Which oracle spoke. RealChromeStrategy runs BOTH — this live probe
-                    # decides when to close, then verify_flow_profile re-checks what
-                    # actually landed on disk — and a live run on 2026-09-08 emitted two
-                    # identical events, leaving "did the on-disk check pass?"
-                    # unanswerable from the log.
-                    probe="in_context",
-                )
+            if action == "done":
                 success = True
                 _status = status
                 break
-            # The labs endpoint is the oracle, and for an account Google serves
-            # from flow.google.com it is an oracle that never answers: labs
-            # hands off without minting a session, so this arm is reached on
-            # every iteration until the deadline while the banner promises an
-            # auto-close (#849). The cookie pair is NOT a second authentication
-            # decision — `verify_flow_profile` still makes that, against a
-            # server, on what actually landed on disk. It only ends a wait that
-            # has no other way to end. Gated on `raise_on_close` because that
-            # flag already means "the caller owns that fallback oracle": a
-            # caller without one would be left holding a profile nothing had
-            # verified.
-            #
-            # Reached only past `_is_safe_to_probe_session` above, so the page
-            # is on a Flow host and off NextAuth's own routes — a user still on
-            # Google's password screen never gets here, and their window is
-            # never closed out from under them.
-            elif migrated_stop:
-                logger.info(
-                    "auth_login_migrated_session_detected",
-                    strategy=strategy_name,
-                    probe="migrated_cookies",
-                )
-                success = True
-                _status = status
+            if action == "closed":
                 break
-        except asyncio.CancelledError:
-            raise
-        except AuthBrowserRejectedError:
+        except (asyncio.CancelledError, AuthBrowserRejectedError):
             raise
         except PlaywrightError as exc:
-            # NOT every PlaywrightError means the window is gone. `TimeoutError`
-            # subclasses `Error`, so a 15 s request timeout, a DNS hiccup or a Wi-Fi
-            # reassociation lands here too — and breaking on those made gflow close
-            # Chrome out from under a user still on Google's password screen, then
-            # report exit 8 "No sign-in detected" for a sign-in that had not failed.
-            # Ask the page whether it is actually closed; anything else is transient
-            # and retries until the deadline. (HTTP-level failures never reached this
-            # arm at all: they come back as VERIFICATION_ERROR and keep polling.)
             if page.is_closed():
                 break
             logger.warning(
@@ -349,39 +341,25 @@ async def poll_session_until_authenticated(
                 error=type(exc).__name__,
             )
             break
-
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
     else:
-        if recheck_pending:
-            msg = f"Google's identity check was not completed within {timeout_seconds}s."
-            raise IdentityRecheckPendingError(msg)
-        msg = f"Flow sign-in not completed within {timeout_seconds}s."
-        raise AuthLoginTimeoutError(
-            msg,
-            remediation_hint=(
-                "Run `gflow auth login` again and continue until the Flow "
-                "editor loads. Set GFLOW_CLI_AUTH_LOGIN_TIMEOUT higher if "
-                f"needed (current: {timeout_seconds}s)."
-            ),
+        _raise_login_incomplete(
+            timed_out=True,
+            timeout_seconds=timeout_seconds,
+            recheck_pending=recheck_pending,
+            raise_on_close=raise_on_close,
+            strategy_name=strategy_name,
         )
 
     if not success:
-        if recheck_pending:
-            logger.warning("auth_login_closed_during_identity_recheck", strategy=strategy_name)
-            msg = "Chrome was closed while Google still wanted this account to confirm it's you."
-            raise IdentityRecheckPendingError(msg)
-        if not raise_on_close:
-            logger.info("auth_login_browser_closed_by_user", strategy=strategy_name)
-            return None
-        msg = "Browser closed before the Flow editor sign-in was verified."
-        raise AuthLoginTimeoutError(
-            msg,
-            remediation_hint=(
-                "Complete the Flow sign-in — until the editor loads — "
-                "before closing the browser. Run `gflow auth login` to retry."
-            ),
+        _raise_login_incomplete(
+            timed_out=False,
+            timeout_seconds=timeout_seconds,
+            recheck_pending=recheck_pending,
+            raise_on_close=raise_on_close,
+            strategy_name=strategy_name,
         )
-
+        return None
     return _status
 
 
