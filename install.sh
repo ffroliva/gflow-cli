@@ -148,7 +148,7 @@ read_uv_tool_state() {
   UV_HAS_GFLOW=0; UV_VERSION_INSTALLED=""; UV_VERSION_SPEC=""; UV_EXTRAS=""; UV_EXTRAS_NOTE=""
   # Older uv has no --show-extras, and uv 0.4.0 has neither flag.
   if ! list="$("$UV_BIN" tool list --show-version-specifiers --show-extras 2>/dev/null)"; then
-    UV_EXTRAS_NOTE=' - this uv cannot list extras, so name any you use, as in "gflow-cli[tts]@latest"'
+    UV_EXTRAS_NOTE=' - this uv cannot list extras, so if you use any, run: uv tool install --upgrade "gflow-cli[tts]"'
     list="$("$UV_BIN" tool list --show-version-specifiers 2>/dev/null)" \
       || list="$("$UV_BIN" tool list 2>/dev/null)" || die "Failed to query uv tool list."
   fi

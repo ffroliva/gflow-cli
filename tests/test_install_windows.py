@@ -217,7 +217,8 @@ def test_older_uv_still_names_the_pin_and_asks_for_extras(powershell: str, tmp_p
     assert result.returncode == 11
     assert "pinned to ==0.123.0" in result.stderr
     assert "uv tool install gflow-cli@latest" in result.stderr
-    assert "cannot list extras" in result.stderr
+    # uv 0.5.10 cannot combine extras with `@latest`; `--upgrade` drops the pin there.
+    assert 'uv tool install --upgrade "gflow-cli[tts]"' in result.stderr
 
 
 def test_uv_without_either_list_flag_still_finds_the_tool(powershell: str, tmp_path: Path) -> None:

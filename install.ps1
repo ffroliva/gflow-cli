@@ -50,7 +50,7 @@ try {
     $extrasNote = ''
     if ($LASTEXITCODE -ne 0) {
         # Older uv has no --show-extras, and uv 0.4.0 has neither flag.
-        $extrasNote = ' - this uv cannot list extras, so name any you use, as in "gflow-cli[tts]@latest"'
+        $extrasNote = ' - this uv cannot list extras, so if you use any, run: uv tool install --upgrade "gflow-cli[tts]"'
         $toolList = (Invoke-Native { & $uv tool list --show-version-specifiers } | Out-String)
         if ($LASTEXITCODE -ne 0) { $toolList = (Invoke-Native { & $uv tool list } | Out-String) }
     }
