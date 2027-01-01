@@ -10,6 +10,13 @@ import pytest
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="requires Windows cmd launchers")
 
 
+def _escape_cmd_echo(text: str) -> str:
+    """Escape cmd.exe metacharacters so `echo` prints the literal text."""
+    for char in ("^", "&", "|", "<", ">"):
+        text = text.replace(char, "^" + char)
+    return text
+
+
 @pytest.fixture(params=["powershell", "pwsh"])
 def powershell(request: pytest.FixtureRequest) -> str:
     command = shutil.which(request.param)
@@ -47,7 +54,10 @@ def _run_installer(
         'echo uv %*>>"%INSTALL_CALLS%"\r\n'
         + ("echo uv diagnostic 1>&2\r\n" if uv_stderr else "")
         + 'if "%1 %2 %3"=="tool dir --bin" echo %UV_TOOL_BIN_DIR%\r\n'
-        + f'if "%1 %2"=="tool list" if exist "%UV_TOOL_BIN_DIR%\\gflow.cmd" echo {list_line}\r\n'
+        + (
+            'if "%1 %2"=="tool list" if exist "%UV_TOOL_BIN_DIR%\\gflow.cmd" '
+            f"echo {_escape_cmd_echo(list_line)}\r\n"
+        )
         + ('if "%1 %2"=="tool install" exit /b 9\r\n' if fail_install else "")
         + 'if "%1 %2"=="tool install" copy "%~dp0stub.cmd" "%UV_TOOL_BIN_DIR%\\gflow.cmd" >nul\r\n'
         + "exit /b 0\r\n",
