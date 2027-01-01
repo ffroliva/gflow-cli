@@ -149,3 +149,46 @@ def test_an_id_too_long_for_its_attempt_file_name_is_refused() -> None:
 def test_openverse_source_is_accepted() -> None:
     (sound,) = parse_sound_plan(_plan(_sound(source="openverse"))).sounds
     assert sound.source == "openverse"
+
+
+def test_start_and_format_parse_for_flow_music() -> None:
+    (sound,) = parse_sound_plan(
+        _plan(_sound(source="flow-music", seconds=30, start=12.5, format="wav"))
+    ).sounds
+    assert sound.start == 12.5
+    assert sound.format == "wav"
+    assert sound.effective_format == "wav"
+    assert sound.file == "door.wav"
+    assert sound.full_file_name("wav") == "door.full.wav"
+
+
+@pytest.mark.parametrize("start", [-0.1, float("nan"), float("inf"), True, "1"])
+def test_start_must_be_a_non_negative_finite_number(start: Any) -> None:
+    assert "door: start" in _refusal(_plan(_sound(source="flow-music", start=start)))
+
+
+@pytest.mark.parametrize("fmt", ["ogg", "flac", 123, True])
+def test_format_must_be_mp3_or_wav(fmt: Any) -> None:
+    assert "door: format" in _refusal(_plan(_sound(source="flow-music", format=fmt)))
+
+
+def test_provenance_omits_unset_optional_flow_music_fields() -> None:
+    record = Provenance(
+        source="flow-music",
+        prompt="piano",
+        licence="terms",
+        attribution="",
+        cost=Cost(5, "credits"),
+        requested_seconds=2.0,
+        delivered_seconds=2.0,
+        public_url="https://media.flowmusic.app/clips/1.m4a",
+        clip_id="clip-1",
+        full_file="cue.full.m4a",
+        start=1.5,
+    )
+    payload = record.payload()
+    assert payload["clip_id"] == "clip-1"
+    assert payload["full_file"] == "cue.full.m4a"
+    assert payload["start"] == 1.5
+    assert "wav_url" not in payload
+    assert "lyrics" not in payload

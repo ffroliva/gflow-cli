@@ -221,3 +221,22 @@ def test_provider_credits_have_their_own_documented_problem_type() -> None:
     errors_doc = (Path(__file__).parents[2] / "docs" / "ERRORS.md").read_text(encoding="utf-8")
     assert f"`{problem_type}` | `ProviderCreditsError`" in errors_doc
     assert "### Provider credits" in errors_doc
+
+
+@pytest.mark.parametrize(("start", "fmt"), [(1.0, None), (0.0, "wav")])
+def test_non_flow_music_sources_refuse_start_and_wav(start: float, fmt: str | None) -> None:
+    from typing import Any, cast
+
+    from gflow_cli.services.sound_generators import OpenverseSoundGenerator
+
+    sound = Sound("door", "door slam", 2.0, source="elevenlabs", start=start, format=cast(Any, fmt))
+    with pytest.raises(ConfigurationError) as el_err:
+        ElevenLabsSoundGenerator(api_key=_KEY).check(sound)
+    assert el_err.value.charged == "no"
+
+    ov_sound = Sound(
+        "door", "door slam", 2.0, source="openverse", start=start, format=cast(Any, fmt)
+    )
+    with pytest.raises(ConfigurationError) as ov_err:
+        OpenverseSoundGenerator().check(ov_sound)
+    assert ov_err.value.charged == "no"

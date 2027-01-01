@@ -31,6 +31,7 @@ from gflow_cli.services.sound_generators import (
     OpenverseSoundGenerator,
     SourceRouterSoundGenerator,
 )
+from gflow_cli.services.sound_generators._audio_fit import fit_audio_with_duration
 from gflow_cli.services.sound_plan import (
     Cost,
     Provenance,
@@ -63,6 +64,8 @@ class SoundOutcome:
     failed_attempts: tuple[dict[str, Any], ...] = ()
     # The digest of the bytes *provenance* paid for, so a later run knows the file is still them.
     sha256: str | None = None
+    # Earlier songs replaced via --force (#2370), kept flat (no nested previous_songs).
+    previous_songs: tuple[dict[str, Any], ...] = ()
 
     def record(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.sound.id, "file": self.sound.file, "status": self.status}
@@ -74,6 +77,8 @@ class SoundOutcome:
             out["error"] = self.error
         if self.failed_attempts:
             out["failed_attempts"] = list(self.failed_attempts)
+        if self.previous_songs:
+            out["previous_songs"] = list(self.previous_songs)
         return out
 
 
@@ -285,7 +290,7 @@ def _check_targets(plan: SoundPlan, out_dir: Path) -> None:
         raise ConfigurationError(
             f"Sound plan: {', '.join(taken)} in {out_dir} is not a file.",
             charged="no",
-            remediation_hint="Move or rename it; each sound is saved as <id>.mp3.",
+            remediation_hint="Move or rename it; each sound is saved as <id>.<format>.",
         )
 
 
@@ -313,13 +318,198 @@ def _run_one(
     resumed = _resume_pending(sound, path, report, earlier)
     if resumed is not None:
         return resumed
+    if not force and sound.source == "flow-music" and isinstance(earlier, dict):
+        reused = _handle_flow_music_reuse(sound, path, gen, report, cast(dict[str, Any], earlier))
+        if reused is not None:
+            return reused
     if path.exists() and not force:
         return _kept(sound, path, earlier)
-    outcome = _attempt(sound, path, gen, report, max_credits)
+    outcome = _attempt(sound, path, gen, report, max_credits, earlier=earlier, force=force)
     if outcome.status == "made":
         return outcome
     carried = (*_earlier_attempts(earlier), *outcome.failed_attempts)
     return replace(outcome, failed_attempts=carried)
+
+
+def _is_safe_sibling_file(name: Any) -> str | None:
+    if not isinstance(name, str) or not name or name in (".", ".."):
+        return None
+    if "/" in name or "\\" in name or Path(name).name != name:
+        return None
+    return name
+
+
+def _has_flow_music_remote(earlier: dict[str, Any]) -> bool:
+    return any(
+        isinstance(earlier.get(key), str) and bool(earlier.get(key))
+        for key in ("audio_url", "wav_url", "public_url", "clip_id")
+    )
+
+
+def _cut_params_changed(sound: Sound, earlier: dict[str, Any]) -> bool:
+    raw_start: Any = earlier.get("start")
+    prev_start = (
+        float(raw_start)
+        if isinstance(raw_start, (int, float)) and not isinstance(raw_start, bool)
+        else 0.0
+    )
+    prev_seconds: Any = earlier.get("requested_seconds")
+    prev_file: Any = earlier.get("file")
+    return (
+        sound.start != prev_start
+        or (isinstance(prev_seconds, (int, float)) and sound.seconds != float(prev_seconds))
+        or (isinstance(prev_file, str) and sound.file != prev_file)
+    )
+
+
+def _handle_flow_music_reuse(
+    sound: Sound,
+    path: Path,
+    gen: SoundGenerator,
+    report: SoundReport,
+    earlier: dict[str, Any],
+) -> SoundOutcome | None:
+    full_name = _is_safe_sibling_file(earlier.get("full_file"))
+    full_path = path.parent / full_name if full_name else None
+    if full_path is not None and full_path.exists() and not full_path.is_file():
+        raise ConfigurationError(
+            f"Sound plan: {full_name} in {path.parent} is not a file.",
+            charged="no",
+            remediation_hint="Move or rename it; the complete song is saved as a regular file.",
+        )
+    needs_recut = (not path.exists()) or _cut_params_changed(sound, earlier)
+    has_remote = _has_flow_music_remote(earlier)
+    if full_path is not None and full_path.is_file():
+        if not needs_recut:
+            return _kept(sound, path, earlier)
+        return _recut_local_song(sound, path, full_path, report, earlier)
+    if full_path is not None or (has_remote and needs_recut):
+        return _restore_and_maybe_recut(sound, path, gen, report, earlier, needs_recut=needs_recut)
+    if has_remote:
+        return _kept(sound, path, earlier)
+    return None
+
+
+def _recut_local_song(
+    sound: Sound, path: Path, full_path: Path, report: SoundReport, earlier: dict[str, Any]
+) -> SoundOutcome:
+    prev_songs = _earlier_previous_songs(earlier)
+    if report.dry_run:
+        return SoundOutcome(
+            sound, path, "kept", _earlier_provenance(earlier), previous_songs=prev_songs
+        )
+    try:
+        raw_audio = full_path.read_bytes()
+    except OSError:
+        error = ConfigurationError(
+            f"Could not read complete song {full_path}.",
+            charged="no",
+            remediation_hint="Fix the file permissions or remove it to restore from Flow Music.",
+        )
+        report.halted = error
+        return SoundOutcome(sound, path, "failed", error=f"{error.title}: {error.detail}")
+    return _cut_and_save(sound, path, raw_audio, report, earlier, updates={})
+
+
+def _restore_and_maybe_recut(
+    sound: Sound,
+    path: Path,
+    gen: SoundGenerator,
+    report: SoundReport,
+    earlier: dict[str, Any],
+    *,
+    needs_recut: bool,
+) -> SoundOutcome:
+    if report.halted is not None or report.stopped:
+        return SoundOutcome(sound, path, "skipped")
+    prev_songs = _earlier_previous_songs(earlier)
+    if report.dry_run:
+        return SoundOutcome(
+            sound, path, "kept", _earlier_provenance(earlier), previous_songs=prev_songs
+        )
+    restore = getattr(gen, "restore_complete_audio", None)
+    if not callable(restore):
+        error = ConfigurationError(
+            f"{sound.id}: Flow Music song is missing locally and this generator cannot restore it.",
+            charged="no",
+            next_action="fix_input",
+            remediation_hint="Restore the file from backup, or run with --force (5 credits).",
+        )
+        report.halted = error
+        return SoundOutcome(sound, path, "failed", error=f"{error.title}: {error.detail}")
+    try:
+        restored = cast(tuple[bytes, str, dict[str, Any]], restore(sound, earlier))
+        raw_audio, ext, updates = restored
+        full_name = _is_safe_sibling_file(earlier.get("full_file")) or sound.full_file_name(ext)
+        _write_atomically(path.parent / full_name, raw_audio, charged="no")
+    except GFlowError as exc:
+        report.halted = exc
+        return SoundOutcome(
+            sound,
+            path,
+            "failed",
+            error=f"{exc.title}: {exc.detail}",
+            previous_songs=prev_songs,
+        )
+    full_sha = hashlib.sha256(raw_audio).hexdigest()
+    merged_updates = {**updates, "full_file": full_name, "full_sha256": full_sha}
+    if needs_recut:
+        return _cut_and_save(sound, path, raw_audio, report, earlier, updates=merged_updates)
+    prov = _updated_provenance(earlier, merged_updates)
+    return SoundOutcome(
+        sound,
+        path,
+        "kept",
+        prov,
+        sha256=_sha256(path),
+        previous_songs=prev_songs,
+    )
+
+
+def _cut_and_save(
+    sound: Sound,
+    path: Path,
+    raw_audio: bytes,
+    report: SoundReport,
+    earlier: dict[str, Any],
+    *,
+    updates: dict[str, Any],
+) -> SoundOutcome:
+    prev_songs = _earlier_previous_songs(earlier)
+    try:
+        encoded, delivered_s, measured_full_s = fit_audio_with_duration(
+            raw_audio,
+            sound.seconds,
+            start_seconds=sound.start,
+            output_format=sound.effective_format,
+            charged="no",
+        )
+        _write_atomically(path, encoded, charged="no")
+    except GFlowError as exc:
+        report.halted = exc
+        return SoundOutcome(
+            sound,
+            path,
+            "failed",
+            error=f"{exc.title}: {exc.detail}",
+            previous_songs=prev_songs,
+        )
+    full_duration = updates.get("full_duration_seconds") or earlier.get("full_duration_seconds")
+    cut_updates = {
+        **updates,
+        "requested_seconds": sound.seconds,
+        "delivered_seconds": delivered_s,
+        "start": sound.start,
+        "full_duration_seconds": full_duration if full_duration is not None else measured_full_s,
+    }
+    prov = _updated_provenance(earlier, cut_updates)
+    digest = hashlib.sha256(encoded).hexdigest()
+    return SoundOutcome(sound, path, "kept", prov, sha256=digest, previous_songs=prev_songs)
+
+
+def _updated_provenance(earlier: dict[str, Any], updates: dict[str, Any]) -> Provenance | None:
+    merged = {**earlier, **updates}
+    return _earlier_provenance(merged)
 
 
 def _resume_pending(
@@ -361,6 +551,7 @@ def _resumed(sound: Sound, path: Path, attempt: dict[str, Any], earlier: Any) ->
         _earlier_provenance(attempt),
         failed_attempts=_earlier_attempts(earlier)[:-1],
         sha256=attempt["sha256"],
+        previous_songs=_earlier_previous_songs(earlier),
     )
 
 
@@ -393,7 +584,15 @@ def _kept(sound: Sound, path: Path, earlier: Any) -> SoundOutcome:
         adopted, attempts = _adopt_by_content(path, attempts)
         provenance, same = adopted or provenance, adopted is not None
     sha256 = digest if same else None
-    return SoundOutcome(sound, path, "kept", provenance, failed_attempts=attempts, sha256=sha256)
+    return SoundOutcome(
+        sound,
+        path,
+        "kept",
+        provenance,
+        failed_attempts=attempts,
+        sha256=sha256,
+        previous_songs=_earlier_previous_songs(earlier),
+    )
 
 
 def _recorded_sha256(earlier: Any) -> object:
@@ -444,6 +643,9 @@ def _attempt(
     gen: SoundGenerator,
     report: SoundReport,
     max_credits: int | None,
+    *,
+    earlier: Any = None,
+    force: bool = False,
 ) -> SoundOutcome:
     if report.halted is not None or report.stopped:
         return SoundOutcome(sound, path, "skipped")
@@ -454,7 +656,7 @@ def _attempt(
     if report.dry_run:
         report.expected_cost += expected
         return SoundOutcome(sound, path, "planned")
-    return _generate(sound, path, gen, report, expected, max_credits)
+    return _generate(sound, path, gen, report, expected, max_credits, earlier=earlier, force=force)
 
 
 def _cap_refusal(
@@ -488,6 +690,9 @@ def _generate(
     report: SoundReport,
     expected: int,
     max_credits: int | None,
+    *,
+    earlier: Any = None,
+    force: bool = False,
 ) -> SoundOutcome:
     try:
         made = gen.generate(sound)
@@ -495,30 +700,23 @@ def _generate(
         report.stopped = True
         return SoundOutcome(sound, path, "skipped")
     except GFlowError as exc:
-        # A free library's miss (no match, unusable file) fails that sound only; a network,
-        # rate-limit or provider error still stops the run.
-        if is_free_source(sound.source) and isinstance(exc, ConfigurationError):
-            report.missed = report.missed or exc
-        else:
-            report.halted = exc
-        error = f"{exc.title}: {exc.detail}"
-        if exc.charged in ("yes", "maybe"):
-            _count_charge(report, sound, None)  # no stated charge: ``spent`` is a lower bound
-        job = vars(exc).get("accepted_job")
-        if job is None:
-            return SoundOutcome(sound, path, "failed", error=error)
-        # Recorded as an attempt so a later run keeps the job and the clip URL.
-        attempt = {"job": job, "charged": exc.charged, "cost": None, "error": error}
-        return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
+        return _handle_generation_error(sound, path, report, exc)
     provenance = replace(made.provenance, estimated_cost=expected)
     _count_charge(report, sound, provenance.cost)  # first, so a failed write reports charged
+    free = is_free_source(provenance.source)
     paid = {**provenance.payload(), "sha256": hashlib.sha256(made.audio_bytes).hexdigest()}
+    complete_err = _save_complete_file(path.parent, sound, made, provenance, free=free)
+    if complete_err is not None:
+        report.halted = complete_err
+        attempt = {**paid, "part": None}
+        error = f"{complete_err.title}: {complete_err.detail}"
+        return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
     try:
         _publish(
             path,
             made.audio_bytes,
             lambda part: _record_pending(report, sound, path, {**paid, "part": str(part)}),
-            free=is_free_source(provenance.source),
+            free=free,
         )
     except _NotPublishedError as exc:
         report.halted = exc.error
@@ -538,7 +736,50 @@ def _generate(
         )
         halted.charged, halted.next_action = "yes", "reconcile"  # the sound was paid and saved
         report.halted = halted
-    return SoundOutcome(sound, path, "made", provenance, sha256=paid["sha256"])
+    prev_songs = _archive_previous(earlier) if force else _earlier_previous_songs(earlier)
+    return SoundOutcome(
+        sound, path, "made", provenance, sha256=paid["sha256"], previous_songs=prev_songs
+    )
+
+
+def _handle_generation_error(
+    sound: Sound, path: Path, report: SoundReport, exc: GFlowError
+) -> SoundOutcome:
+    # A free library's miss (no match, unusable file) fails that sound only; a network,
+    # rate-limit or provider error still stops the run.
+    if is_free_source(sound.source) and isinstance(exc, ConfigurationError):
+        report.missed = report.missed or exc
+    else:
+        report.halted = exc
+    error = f"{exc.title}: {exc.detail}"
+    if exc.charged in ("yes", "maybe"):
+        _count_charge(report, sound, None)  # no stated charge: ``spent`` is a lower bound
+    job = vars(exc).get("accepted_job")
+    if job is None:
+        return SoundOutcome(sound, path, "failed", error=error)
+    # Recorded as an attempt so a later run keeps the job and the clip URL.
+    attempt = {"job": job, "charged": exc.charged, "cost": None, "error": error}
+    return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
+
+
+def _save_complete_file(
+    out_dir: Path,
+    sound: Sound,
+    made: Any,
+    provenance: Provenance,
+    *,
+    free: bool,
+) -> ConfigurationError | None:
+    if made.complete_audio is None or not made.complete_ext:
+        return None
+    full_name = _is_safe_sibling_file(provenance.full_file) or sound.full_file_name(
+        made.complete_ext
+    )
+    try:
+        _write_atomically(out_dir / full_name, made.complete_audio, charged="no" if free else "yes")
+    except ConfigurationError as exc:
+        return exc
+    return None
 
 
 def _count_charge(report: SoundReport, sound: Sound, cost: Cost | None) -> None:
@@ -684,6 +925,28 @@ def _earlier_attempts(record: Any) -> tuple[dict[str, Any], ...]:
         return ()
     entries = cast(list[Any], attempts)
     return tuple(cast(dict[str, Any], a) for a in entries if isinstance(a, dict))
+
+
+def _earlier_previous_songs(record: Any) -> tuple[dict[str, Any], ...]:
+    """Flat history of earlier songs replaced by ``--force`` (#2370)."""
+    if not isinstance(record, dict):
+        return ()
+    raw: Any = cast(dict[str, Any], record).get("previous_songs")
+    if not isinstance(raw, list):
+        return ()
+    return tuple(
+        cast(dict[str, Any], item) for item in cast(list[Any], raw) if isinstance(item, dict)
+    )
+
+
+def _archive_previous(earlier: Any) -> tuple[dict[str, Any], ...]:
+    """Append *earlier* (flat, no nested history/attempts) when ``--force`` replaces a song."""
+    existing = _earlier_previous_songs(earlier)
+    if not isinstance(earlier, dict) or _earlier_provenance(earlier) is None:
+        return existing
+    entry = cast(dict[str, Any], earlier)
+    stripped = {k: v for k, v in entry.items() if k not in ("previous_songs", "failed_attempts")}
+    return (*existing, stripped)
 
 
 def _write_manifest(report: SoundReport, pending: SoundOutcome | None = None) -> None:

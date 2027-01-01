@@ -61,6 +61,9 @@ class GeneratedSound:
     provenance: Provenance
     # Set when the provider states the charge late: call it once the bytes are saved.
     settle_cost: Callable[[], Cost | None] | None = None
+    # Untouched complete song saved beside the trimmed file (flow-music, #2370).
+    complete_audio: bytes | None = None
+    complete_ext: str | None = None
 
 
 class GenerationStoppedError(Exception):

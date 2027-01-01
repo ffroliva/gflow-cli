@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Keep complete Flow Music songs beside trimmed cuts with 0-credit re-cut and restore (#2370).**
+  `gflow audio generate` and `gflow_generate_audio` now save the untouched complete Flow Music
+  audio as `<id>.full.<ext>` beside `<id>.<mp3|wav>`, accept optional Flow Music plan fields
+  `start` (offset in seconds) and `format` (`"mp3"` or `"wav"`, preferring `wav_url` when
+  present), and record `clip_id`, `audio_url`, `wav_url`, `full_file`, `full_duration_seconds`,
+  `full_sha256`, `title`, `model`, `lyrics`, `generated_at`, and `start` in `manifest.json`
+  (omitted when null so ElevenLabs/Openverse records are unchanged). Changing `start`, `seconds`,
+  or `format` re-cuts locally for 0 credits. Deleting `<id>.full.<ext>` (or running a legacy
+  `public_url`-only manifest that needs re-cutting) restores it for 0 credits via direct URL or
+  `POST /__api/clips`, verifies `full_sha256` when recorded, and stops with `charged: "no"`
+  instead of silently regenerating when unavailable remotely. `--force` keeps earlier records in
+  a flat `previous_songs` list.
+
 ### Fixed
 
 - **Installer guidance for pinned uv tools and redirected stderr (#2373).** `uv tool upgrade`

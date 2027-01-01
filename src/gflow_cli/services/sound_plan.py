@@ -6,6 +6,7 @@ Pure domain: no file, network or provider I/O. A provider's own limits (ElevenLa
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
@@ -15,14 +16,29 @@ from gflow_cli.errors import ConfigurationError
 
 # "pending" is only ever in manifest.json: a sound paid for and saved as .part, not renamed yet
 SoundStatus = Literal["made", "kept", "planned", "skipped", "failed", "pending"]
+AudioFormat = Literal["mp3", "wav"]
 
 SUPPORTED_SOURCES = ("elevenlabs", "flow-music", "openverse")
+SUPPORTED_FORMATS: tuple[AudioFormat, ...] = ("mp3", "wav")
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 # File names stop at 255 bytes; a paid attempt is saved as <id>.<attempt>.mp3.part (+32).
 _MAX_ID_LENGTH = 200
-_SOUND_FIELDS = frozenset({"id", "prompt", "seconds", "influence", "source"})
+_SOUND_FIELDS = frozenset({"id", "prompt", "seconds", "influence", "source", "start", "format"})
 _PLAN_FIELDS = frozenset({"out", "sounds"})
+_REQUIRED_PROVENANCE_KEYS = frozenset(
+    {
+        "source",
+        "prompt",
+        "licence",
+        "attribution",
+        "cost",
+        "requested_seconds",
+        "delivered_seconds",
+        "public_url",
+        "estimated_cost",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -34,10 +50,20 @@ class Sound:
     seconds: float
     influence: float | None = None  # how literally the generator follows the prompt, 0 to 1
     source: str = "elevenlabs"
+    start: float = 0.0  # offset (seconds) into the complete song (flow-music only)
+    format: AudioFormat | None = None  # output format (flow-music supports "mp3" or "wav")
+
+    @property
+    def effective_format(self) -> AudioFormat:
+        return self.format or "mp3"
 
     @property
     def file(self) -> str:
-        return f"{self.id}.mp3"
+        return f"{self.id}.{self.effective_format}"
+
+    def full_file_name(self, ext: str) -> str:
+        """File name for the untouched complete song saved beside the trimmed cut."""
+        return f"{self.id}.full.{ext.lstrip('.')}"
 
 
 @dataclass(frozen=True)
@@ -66,9 +92,22 @@ class Provenance:
     public_url: str | None
     # What the run expected to be charged; with ``cost`` None it is the only figure there is.
     estimated_cost: int | None = None
+    # Optional Flow Music metadata (#2370); omitted from ``payload()`` when ``None``.
+    clip_id: str | None = None
+    audio_url: str | None = None
+    wav_url: str | None = None
+    full_file: str | None = None
+    full_duration_seconds: float | None = None
+    full_sha256: str | None = None
+    title: str | None = None
+    model: str | None = None
+    lyrics: str | None = None
+    generated_at: str | None = None
+    start: float | None = None
 
     def payload(self) -> dict[str, Any]:
-        return asdict(self)
+        raw = asdict(self)
+        return {k: v for k, v in raw.items() if k in _REQUIRED_PROVENANCE_KEYS or v is not None}
 
 
 def parse_sound_plan(data: Mapping[str, Any]) -> SoundPlan:
@@ -111,12 +150,16 @@ def _parse_sound(
     errors.extend(problems)
     if problems:
         return None
+    raw_start: Any = entry.get("start", 0.0)
+    raw_format: Any = entry.get("format")
     return Sound(
         sound_id,
         entry["prompt"],
         float(entry["seconds"]),
         _optional_float(entry.get("influence")),
         entry.get("source", "elevenlabs"),
+        start=float(raw_start),
+        format=cast(AudioFormat | None, raw_format),
     )
 
 
@@ -160,6 +203,14 @@ def _is_source(value: Any) -> bool:
     return value in SUPPORTED_SOURCES
 
 
+def _is_non_negative(value: Any) -> bool:
+    return _is_number(value) and math.isfinite(value) and value >= 0
+
+
+def _is_format(value: Any) -> bool:
+    return value is None or value in SUPPORTED_FORMATS
+
+
 # (field, default, check, message): each [[sounds]] field after the id, in reporting order.
 _FIELD_CHECKS: tuple[tuple[str, Any, Callable[[Any], bool], str], ...] = (
     ("prompt", None, _is_text, "prompt must be non-empty text."),
@@ -171,6 +222,13 @@ _FIELD_CHECKS: tuple[tuple[str, Any, Callable[[Any], bool], str], ...] = (
         _is_source,
         "source {value!r} is not supported; use one of {sources}.",
     ),
+    ("start", 0.0, _is_non_negative, "start must be a finite number of 0 or more."),
+    (
+        "format",
+        None,
+        _is_format,
+        "format {value!r} is not supported; use one of {formats}.",
+    ),
 )
 
 
@@ -178,7 +236,7 @@ def _field_problems(entry: dict[str, Any]) -> Iterator[str]:
     for name, default, check, message in _FIELD_CHECKS:
         value: Any = entry.get(name, default)
         if not check(value):
-            yield message.format(value=value, sources=SUPPORTED_SOURCES)
+            yield message.format(value=value, sources=SUPPORTED_SOURCES, formats=SUPPORTED_FORMATS)
 
 
 def _optional_float(value: Any) -> float | None:

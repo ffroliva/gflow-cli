@@ -1,16 +1,20 @@
-"""Trim or loop delivered audio bytes to a requested duration and encode as MP3 (#1539)."""
+"""Trim or loop delivered audio bytes to a requested duration and encode as MP3 or WAV (#1539)."""
 
 from __future__ import annotations
 
 import importlib.util
 import io
+import math
 import shutil
 import subprocess
 import tempfile
+import wave
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from gflow_cli.errors import ConfigurationError
+from gflow_cli.errors import Charged, ConfigurationError
+
+AudioOutputFormat = Literal["mp3", "wav"]
 
 _SAMPLE_RATE = 48_000
 _BYTES_PER_FRAME = 4  # stereo signed 16-bit PCM (2 channels * 2 bytes)
@@ -40,13 +44,82 @@ def fit_audio_to_mp3(
 
     With ``loop=False`` shorter audio is kept at its measured length, never repeated.
     """
+    encoded, delivered, _ = fit_audio_with_duration(
+        raw_audio,
+        target_seconds,
+        loop=loop,
+        output_format="mp3",
+        charged="yes",
+        probe_duration=False,
+    )
+    return encoded, delivered
+
+
+def fit_audio(
+    raw_audio: bytes,
+    target_seconds: float,
+    *,
+    start_seconds: float = 0.0,
+    loop: bool = True,
+    output_format: AudioOutputFormat = "mp3",
+    charged: Charged = "yes",
+) -> tuple[bytes, float]:
+    """Trim or loop *raw_audio* from *start_seconds* into *output_format*."""
+    encoded, delivered, _ = fit_audio_with_duration(
+        raw_audio,
+        target_seconds,
+        start_seconds=start_seconds,
+        loop=loop,
+        output_format=output_format,
+        charged=charged,
+    )
+    return encoded, delivered
+
+
+def fit_audio_with_duration(
+    raw_audio: bytes,
+    target_seconds: float,
+    *,
+    start_seconds: float = 0.0,
+    loop: bool = True,
+    output_format: AudioOutputFormat = "mp3",
+    charged: Charged = "yes",
+    probe_duration: bool = True,
+) -> tuple[bytes, float, float]:
+    """Trim/loop *raw_audio* from *start_seconds*; return ``(bytes, delivered_s, full_s)``."""
+    _validate_start(start_seconds)
     if importlib.util.find_spec("av") is not None:
-        return _fit_with_pyav(raw_audio, target_seconds, loop=loop)
+        return _fit_with_pyav(
+            raw_audio,
+            target_seconds,
+            start_seconds=start_seconds,
+            loop=loop,
+            output_format=output_format,
+            charged=charged,
+        )
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is not None:
-        return _fit_with_ffmpeg(ffmpeg, raw_audio, target_seconds, loop=loop)
+        return _fit_with_ffmpeg(
+            ffmpeg,
+            raw_audio,
+            target_seconds,
+            start_seconds=start_seconds,
+            loop=loop,
+            output_format=output_format,
+            charged=charged,
+            probe_duration=probe_duration,
+        )
     require_audio_transcoder()
     raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _validate_start(start_seconds: float) -> None:
+    if isinstance(start_seconds, bool) or not math.isfinite(start_seconds) or start_seconds < 0:
+        raise ConfigurationError(
+            f"start must be a finite number of 0 or more, not {start_seconds!r}.",
+            charged="no",
+            remediation_hint="Set start to 0 or a positive offset in seconds.",
+        )
 
 
 def _samples(frame: Any) -> bytes:
@@ -54,12 +127,7 @@ def _samples(frame: Any) -> bytes:
     return bytes(frame.planes[0])[: frame.samples * _BYTES_PER_FRAME]
 
 
-def _fit_with_pyav(
-    raw_audio: bytes, target_seconds: float, *, loop: bool = True
-) -> tuple[bytes, float]:
-    import av
-
-    _av: Any = av
+def _decode_pcm_pyav(_av: Any, raw_audio: bytes, *, charged: Charged) -> bytes:
     pcm_chunks: list[bytes] = []
     resampler = _av.AudioResampler(format="s16", layout="stereo", rate=_SAMPLE_RATE)
     try:
@@ -75,23 +143,53 @@ def _fit_with_pyav(
     except Exception as exc:  # noqa: BLE001 - wrap PyAV/FFmpegError cleanly
         raise ConfigurationError(
             f"Could not decode the audio ({type(exc).__name__}).",
-            charged="yes",
+            charged=charged,
             remediation_hint="Retry the plan; check that the downloaded clip is valid audio.",
         ) from exc
-
     pcm = b"".join(pcm_chunks)
     if not pcm:
         raise ConfigurationError(
             "Audio source returned empty audio frames.",
-            charged="yes",
+            charged=charged,
             remediation_hint="Run the plan again.",
         )
+    return pcm
+
+
+def _fit_with_pyav(
+    raw_audio: bytes,
+    target_seconds: float,
+    *,
+    start_seconds: float = 0.0,
+    loop: bool = True,
+    output_format: AudioOutputFormat = "mp3",
+    charged: Charged = "yes",
+) -> tuple[bytes, float, float]:
+    import av
+
+    _av: Any = av
+    pcm = _decode_pcm_pyav(_av, raw_audio, charged=charged)
+    total_frames = len(pcm) // _BYTES_PER_FRAME
+    full_seconds = round(total_frames / _SAMPLE_RATE, 3)
+    start_frame = round(start_seconds * _SAMPLE_RATE)
+    if start_seconds > 0 and start_frame >= total_frames:
+        raise ConfigurationError(
+            f"Requested start ({start_seconds:g} s) is past the end of the audio "
+            f"({full_seconds:g} s).",
+            charged=charged,
+            remediation_hint=f"Choose a start time below {full_seconds:g} s.",
+        )
+    sliced = pcm[start_frame * _BYTES_PER_FRAME :]
     target_frames = max(1, round(target_seconds * _SAMPLE_RATE))
     if not loop:
-        target_frames = min(target_frames, max(1, len(pcm) // _BYTES_PER_FRAME))
-    fitted = _slice_or_loop_pcm(pcm, target_frames * _BYTES_PER_FRAME)
-    mp3_bytes = _encode_pcm_to_mp3(_av, fitted, target_frames)
-    return mp3_bytes, round(target_frames / _SAMPLE_RATE, 3)
+        target_frames = min(target_frames, max(1, len(sliced) // _BYTES_PER_FRAME))
+    fitted = _slice_or_loop_pcm(sliced, target_frames * _BYTES_PER_FRAME)
+    encoded = (
+        _encode_pcm_to_wav(fitted)
+        if output_format == "wav"
+        else _encode_pcm_to_mp3(_av, fitted, target_frames)
+    )
+    return encoded, round(target_frames / _SAMPLE_RATE, 3), full_seconds
 
 
 def _slice_or_loop_pcm(pcm: bytes, target_bytes: int) -> bytes:
@@ -99,6 +197,16 @@ def _slice_or_loop_pcm(pcm: bytes, target_bytes: int) -> bytes:
         return pcm[:target_bytes]
     repeats = (target_bytes // len(pcm)) + 1
     return (pcm * repeats)[:target_bytes]
+
+
+def _encode_pcm_to_wav(pcm: bytes) -> bytes:
+    out_buf = io.BytesIO()
+    with wave.open(out_buf, "wb") as wav:
+        wav.setnchannels(2)
+        wav.setsampwidth(2)
+        wav.setframerate(_SAMPLE_RATE)
+        wav.writeframes(pcm)
+    return out_buf.getvalue()
 
 
 def _encode_pcm_to_mp3(_av: Any, pcm: bytes, total_frames: int) -> bytes:
@@ -123,37 +231,106 @@ def _encode_pcm_to_mp3(_av: Any, pcm: bytes, total_frames: int) -> bytes:
     return out_buf.getvalue()
 
 
+def _probe_duration_ffprobe(src: Path) -> float | None:
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe is None:
+        return None
+    proc = subprocess.run(  # noqa: S603 - fixed argv, ffprobe resolved via shutil.which
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(src),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    try:
+        value = float(proc.stdout.strip())
+    except ValueError:
+        return None
+    return round(value, 3) if math.isfinite(value) and value >= 0 else None
+
+
+def _ffmpeg_cmd(
+    ffmpeg: str,
+    src: Path,
+    dst: Path,
+    target_seconds: float,
+    *,
+    start_seconds: float,
+    loop: bool,
+    output_format: AudioOutputFormat,
+) -> list[str]:
+    seek_args = ("-ss", f"{start_seconds:.3f}") if start_seconds > 0 else ()
+    codec_args = (
+        ("-c:a", "pcm_s16le") if output_format == "wav" else ("-c:a", "libmp3lame", "-q:a", "2")
+    )
+    return [
+        ffmpeg,
+        "-y",
+        "-v",
+        "error",
+        *(("-stream_loop", "-1") if loop else ("-progress", "pipe:1")),
+        "-i",
+        str(src),
+        *seek_args,
+        "-t",
+        f"{target_seconds:.3f}",
+        "-vn",
+        "-ar",
+        str(_SAMPLE_RATE),
+        "-ac",
+        "2",
+        *codec_args,
+        str(dst),
+    ]
+
+
 def _fit_with_ffmpeg(
-    ffmpeg: str, raw_audio: bytes, target_seconds: float, *, loop: bool = True
-) -> tuple[bytes, float]:
+    ffmpeg: str,
+    raw_audio: bytes,
+    target_seconds: float,
+    *,
+    start_seconds: float = 0.0,
+    loop: bool = True,
+    output_format: AudioOutputFormat = "mp3",
+    charged: Charged = "yes",
+    probe_duration: bool = True,
+) -> tuple[bytes, float, float]:
     with tempfile.TemporaryDirectory(prefix="gflow-music-") as tmp:
         root = Path(tmp)
         src = root / "source.audio"
-        dst = root / "fitted.mp3"
+        dst = root / f"fitted.{output_format}"
         src.write_bytes(raw_audio)
+        full_seconds = (
+            _probe_duration_ffprobe(src) if (probe_duration or start_seconds > 0) else None
+        )
+        if start_seconds > 0 and full_seconds is not None and start_seconds >= full_seconds:
+            raise ConfigurationError(
+                f"Requested start ({start_seconds:g} s) is past the end of the audio "
+                f"({full_seconds:g} s).",
+                charged=charged,
+                remediation_hint=f"Choose a start time below {full_seconds:g} s.",
+            )
         proc = subprocess.run(  # noqa: S603 - fixed argv, ffmpeg resolved via shutil.which
-            [
+            _ffmpeg_cmd(
                 ffmpeg,
-                "-y",
-                "-v",
-                "error",
-                # looping, or reporting the encoded length on stdout instead
-                *(("-stream_loop", "-1") if loop else ("-progress", "pipe:1")),
-                "-i",
-                str(src),
-                "-t",
-                f"{target_seconds:.3f}",
-                "-vn",
-                "-ar",
-                str(_SAMPLE_RATE),
-                "-ac",
-                "2",
-                "-c:a",
-                "libmp3lame",
-                "-q:a",
-                "2",
-                str(dst),
-            ],
+                src,
+                dst,
+                target_seconds,
+                start_seconds=start_seconds,
+                loop=loop,
+                output_format=output_format,
+            ),
             capture_output=True,
             text=True,
             timeout=120,
@@ -162,11 +339,12 @@ def _fit_with_ffmpeg(
         if proc.returncode != 0 or not dst.is_file():
             raise ConfigurationError(
                 f"ffmpeg could not trim/encode the audio (exit {proc.returncode}).",
-                charged="yes",
-                remediation_hint="Install `gflow-cli[chain]` or verify ffmpeg libmp3lame support.",
+                charged=charged,
+                remediation_hint="Install `gflow-cli[chain]` or verify ffmpeg support.",
             )
         delivered = target_seconds if loop else _encoded_seconds(proc.stdout, target_seconds)
-        return dst.read_bytes(), round(delivered, 3)
+        measured_full = full_seconds if full_seconds is not None else round(delivered, 3)
+        return dst.read_bytes(), round(delivered, 3), measured_full
 
 
 def _encoded_seconds(progress: str, target_seconds: float) -> float:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any, cast
 
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.services.sound_generators.elevenlabs import ElevenLabsSoundGenerator
@@ -37,6 +38,19 @@ class SourceRouterSoundGenerator:
 
     def generate(self, sound: Sound) -> GeneratedSound:
         return self._for(sound).generate(sound)
+
+    def restore_complete_audio(
+        self, sound: Sound, earlier: Mapping[str, Any]
+    ) -> tuple[bytes, str, dict[str, Any]]:
+        gen = self._for(sound)
+        restore = getattr(gen, "restore_complete_audio", None)
+        if not callable(restore):
+            raise ConfigurationError(
+                f"{sound.id}: source {sound.source!r} cannot restore complete audio.",
+                charged="no",
+                remediation_hint="Only flow-music supports restoring complete songs.",
+            )
+        return cast(tuple[bytes, str, dict[str, Any]], restore(sound, earlier))
 
 
 __all__ = [
