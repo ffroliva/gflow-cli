@@ -340,6 +340,175 @@ def pending_image_models(
     return models
 
 
+@dataclasses.dataclass
+class _CharacterSagaState:
+    prior: dict[str, object] | None
+    entity_id: str
+    row_id: str
+    workflow_ids: list[str]
+    media_ids: list[str]
+    image_paths: list[str | None]
+    warnings: list[dict[str, str]]
+    generated_new: bool = False
+
+
+async def _load_or_start_character_saga(
+    client: FlowApiClient,
+    recorder: OperationRecorder,
+    *,
+    profile_name: str,
+    profile_dir: Path,
+    project_id: str,
+    name: str,
+    face: CharacterImageRequest,
+    body: CharacterImageRequest | None,
+) -> _CharacterSagaState:
+    prior = recorder.repository.find_incomplete_character(project_id, name)
+    check_request_models(profile_dir, pending_image_models(prior, face, body), warn=True)
+    if prior is not None:
+        entity_id = cast(str, prior["entity_id"])
+        row_id = cast(str, prior["row_id"])
+        prior_wf_ids = cast(list[str], prior["workflow_ids"])
+        prior_media_ids = cast(list[str], prior["primary_media_ids"])
+        log.info(
+            "character_create.resuming",
+            project_id=project_id,
+            name=name,
+            entity_id=entity_id,
+            prior_workflow_count=len(prior_wf_ids),
+        )
+    else:
+        entity_id = await client.create_entity(project_id)  # type: ignore[attr-defined]
+        log.info("character_create.entity_created", project_id=project_id, entity_id=entity_id)
+        row_id = recorder.record_character_started(
+            profile_name=profile_name,
+            profile_dir=profile_dir,
+            project_id=project_id,
+            entity_id=entity_id,
+            name=name,
+            model=_canonical_image_model(face.model),
+        )
+        prior_wf_ids = []
+        prior_media_ids = []
+        log.info("character_create.started_recorded", row_id=row_id, entity_id=entity_id)
+        log.info("character.create_started", project_id=project_id, entity_id=entity_id)
+    return _CharacterSagaState(
+        prior=prior,
+        entity_id=entity_id,
+        row_id=row_id,
+        workflow_ids=list(prior_wf_ids),
+        media_ids=list(prior_media_ids),
+        image_paths=_prior_image_paths(prior, prior_wf_ids=prior_wf_ids),
+        warnings=_prior_slot_warnings(
+            prior, prior_wf_ids=prior_wf_ids, prior_media_ids=prior_media_ids
+        ),
+    )
+
+
+async def _run_character_slot(
+    client: FlowApiClient,
+    recorder: OperationRecorder,
+    state: _CharacterSagaState,
+    *,
+    project_id: str,
+    slot: str,
+    slot_index: int,
+    req: CharacterImageRequest,
+    face: CharacterImageRequest,
+    body: CharacterImageRequest | None,
+    locale: str | None,
+    format_prompt: bool,
+) -> None:
+    if len(state.workflow_ids) > slot_index:
+        log.info(
+            f"character_create.{slot}_skipped_already_recorded",
+            workflow_id=state.workflow_ids[slot_index],
+        )
+        return
+    slot_result = cast(
+        tuple[str, str, "str | Path | None"],
+        await client.generate_character_image(  # type: ignore[attr-defined]
+            project_id=project_id,
+            entity_id=state.entity_id,
+            req=req,
+            image_reference_index=slot_index,
+            locale=locale,
+            format_prompt=format_prompt,
+        ),
+    )
+    state.generated_new = True
+    wf_id, media_id, local_path = slot_result
+    await _commit_slot(
+        client,
+        project_id=project_id,
+        slot=slot,
+        workflow_id=wf_id,
+        media_id=media_id,
+        warnings=state.warnings,
+        local_path=local_path,
+    )
+    state.workflow_ids.append(wf_id)
+    state.media_ids.append(media_id)
+    state.image_paths.append(str(local_path) if local_path is not None else None)
+    _record_partial_with_download_status(
+        recorder,
+        row_id=state.row_id,
+        workflow_ids=list(state.workflow_ids),
+        primary_media_ids=list(state.media_ids),
+        image_paths=state.image_paths,
+        prior=state.prior,
+        face=face,
+        body=body,
+    )
+    log.info(f"character_create.{slot}_done", workflow_id=wf_id, media_id=media_id)
+
+
+async def _finalize_character_saga(
+    client: FlowApiClient,
+    recorder: OperationRecorder,
+    state: _CharacterSagaState,
+    *,
+    project_id: str,
+    name: str,
+    face: CharacterImageRequest,
+    body: CharacterImageRequest | None,
+    voice: str | None,
+    personality: str | None,
+) -> None:
+    await client.patch_entity(  # type: ignore[attr-defined]
+        project_id=project_id,
+        entity_id=state.entity_id,
+        display_name=name,
+        workflow_ids=state.workflow_ids,
+        voice=voice,
+        personality=personality,
+    )
+    log.info(
+        "character_create.entity_patched",
+        entity_id=state.entity_id,
+        workflow_count=len(state.workflow_ids),
+    )
+    slot_models = _resolved_slot_models(
+        state.prior, slot_count=len(state.workflow_ids), face=face, body=body
+    )
+    recorder.record_character_completed(
+        row_id=state.row_id,
+        workflow_ids=state.workflow_ids,
+        primary_media_ids=state.media_ids,
+        voice=voice,
+        personality=personality,
+        image_paths=state.image_paths,
+        model=next(iter(slot_models), None),
+        slot_models=slot_models,
+    )
+    log.info("character_create.completed", entity_id=state.entity_id, name=name)
+    log.info(
+        "character.create_completed",
+        entity_id=state.entity_id,
+        workflow_count=len(state.workflow_ids),
+    )
+
+
 async def character_create(
     client: FlowApiClient,
     recorder: OperationRecorder,
@@ -355,287 +524,72 @@ async def character_create(
     locale: str | None = None,
     format_prompt: bool = False,
 ) -> CharacterCreateResult:
-    """Orchestrate the persist-before-spend character creation saga.
-
-    Parameters
-    ----------
-    client:
-        A :class:`~gflow_cli.api.client.FlowApiClient` instance.
-    recorder:
-        An :class:`~gflow_cli.data.recorder.OperationRecorder` instance.
-    profile_name:
-        Name of the active gflow profile (forwarded to the recorder).
-    profile_dir:
-        Filesystem path of the active profile directory.
-    project_id:
-        The Flow project id to create the character in.
-    name:
-        Display name for the new character.
-    face:
-        Image-generation parameters for the face reference slot (slot 0).
-    body:
-        Image-generation parameters for the body reference slot (slot 1).
-        ``None`` means a face-only character.
-    voice:
-        Optional preset voice id.
-    personality:
-        Optional personality notes (may be redacted by the recorder).
-    locale:
-        BCP-47 locale forwarded to ``generate_character_image``. ``None``
-        (the default) means "use the ACCOUNT's own locale", resolved live
-        from Flow — see #580. A hardcoded default silently routed every
-        non-``en`` account to the wrong editor URL.
-    format_prompt:
-        Whether to click Flow's prompt-format button before submitting, which
-        rewrites the prompt into Flow's character prompt-engineering shape.
-
-    Returns
-    -------
-    CharacterCreateResult
-    """
+    """Orchestrate the persist-before-spend character creation saga."""
     name = check_name(name, field="name")
-    repo = recorder.repository
-
-    # ------------------------------------------------------------------
-    # Step 1: resume check — find an incomplete prior attempt
-    # ------------------------------------------------------------------
-    prior = repo.find_incomplete_character(project_id, name)
-    check_request_models(profile_dir, pending_image_models(prior, face, body), warn=True)
-
-    if prior is not None:
-        entity_id: str = cast(str, prior["entity_id"])
-        row_id: str = cast(str, prior["row_id"])
-        prior_wf_ids: list[str] = cast(list[str], prior["workflow_ids"])
-        prior_media_ids: list[str] = cast(list[str], prior["primary_media_ids"])
-        log.info(
-            "character_create.resuming",
-            project_id=project_id,
-            name=name,
-            entity_id=entity_id,
-            prior_workflow_count=len(prior_wf_ids),
-        )
-    else:
-        # ------------------------------------------------------------------
-        # Step 2: create entity
-        # ------------------------------------------------------------------
-        entity_id = await client.create_entity(project_id)  # type: ignore[attr-defined]
-        log.info(
-            "character_create.entity_created",
-            project_id=project_id,
-            entity_id=entity_id,
-        )
-
-        # ------------------------------------------------------------------
-        # Step 3: persist STARTED (persist-before-spend gate)
-        # ------------------------------------------------------------------
-        row_id = recorder.record_character_started(
-            profile_name=profile_name,
-            profile_dir=profile_dir,
-            project_id=project_id,
-            entity_id=entity_id,
-            name=name,
-            model=_canonical_image_model(face.model),
-        )
-        prior_wf_ids = []
-        prior_media_ids = []
-        log.info(
-            "character_create.started_recorded",
-            row_id=row_id,
-            entity_id=entity_id,
-        )
-        log.info(
-            "character.create_started",
-            project_id=project_id,
-            entity_id=entity_id,
-        )
-
-    # Mutable working lists (extended as each slot completes)
-    workflow_ids: list[str] = list(prior_wf_ids)
-    media_ids: list[str] = list(prior_media_ids)
-    # Local on-disk path of each downloaded reference image, in slot order.
-    # Slots reused from a recovered run keep the path the prior run saved (None when it
-    # saved none): we do NOT re-generate/re-download them, but completion still registers
-    # their files.
-    image_paths: list[str | None] = _prior_image_paths(prior, prior_wf_ids=prior_wf_ids)
-    generated_new = False
-    warnings = _prior_slot_warnings(
-        prior,
-        prior_wf_ids=prior_wf_ids,
-        prior_media_ids=prior_media_ids,
+    state = await _load_or_start_character_saga(
+        client,
+        recorder,
+        profile_name=profile_name,
+        profile_dir=profile_dir,
+        project_id=project_id,
+        name=name,
+        face=face,
+        body=body,
     )
-
     try:
-        # ------------------------------------------------------------------
-        # Step 4: face generation (slot 0) — skip if already recorded
-        # ------------------------------------------------------------------
-        face_done = len(workflow_ids) >= 1
-        if not face_done:
-            _face_result = cast(
-                tuple[str, str, "str | Path | None"],
-                await client.generate_character_image(  # type: ignore[attr-defined]
-                    project_id=project_id,
-                    entity_id=entity_id,
-                    req=face,
-                    image_reference_index=0,
-                    locale=locale,
-                    format_prompt=format_prompt,
-                ),
+        await _run_character_slot(
+            client,
+            recorder,
+            state,
+            project_id=project_id,
+            slot="face",
+            slot_index=0,
+            req=face,
+            face=face,
+            body=body,
+            locale=locale,
+            format_prompt=format_prompt,
+        )
+        if body is not None:
+            body_req = (
+                body
+                if len(state.workflow_ids) > 1
+                else dataclasses.replace(
+                    body, image_reference_index=1, face_media_id=state.media_ids[0]
+                )
             )
-            generated_new = True
-            wf0: str = _face_result[0]
-            m0: str = _face_result[1]
-            p0 = _face_result[2]
-            await _commit_slot(
+            await _run_character_slot(
                 client,
-                project_id=project_id,
-                slot="face",
-                workflow_id=wf0,
-                media_id=m0,
-                warnings=warnings,
-                local_path=p0,
-            )
-            workflow_ids.append(wf0)
-            media_ids.append(m0)
-            image_paths.append(str(p0) if p0 is not None else None)
-            # Persist partial state immediately (crash-safe before body)
-            _record_partial_with_download_status(
                 recorder,
-                row_id=row_id,
-                workflow_ids=list(workflow_ids),
-                primary_media_ids=list(media_ids),
-                image_paths=image_paths,
-                prior=prior,
+                state,
+                project_id=project_id,
+                slot="body",
+                slot_index=1,
+                req=body_req,
                 face=face,
                 body=body,
+                locale=locale,
+                format_prompt=format_prompt,
             )
-            log.info(
-                "character_create.face_done",
-                workflow_id=wf0,
-                media_id=m0,
-            )
-        else:
-            log.info(
-                "character_create.face_skipped_already_recorded",
-                workflow_id=workflow_ids[0],
-            )
-
-        # ------------------------------------------------------------------
-        # Step 5: body generation (slot 1) — sequential, only if requested
-        # ------------------------------------------------------------------
-        if body is not None:
-            body_done = len(workflow_ids) >= 2
-            if not body_done:
-                # Inject face_media_id into the body request (scenario #22 sequencing)
-                face_media_id = media_ids[0]
-                body_req = dataclasses.replace(
-                    body,
-                    image_reference_index=1,
-                    face_media_id=face_media_id,
-                )
-                _body_result = cast(
-                    tuple[str, str, "str | Path | None"],
-                    await client.generate_character_image(  # type: ignore[attr-defined]
-                        project_id=project_id,
-                        entity_id=entity_id,
-                        req=body_req,
-                        image_reference_index=1,
-                        locale=locale,
-                        format_prompt=format_prompt,
-                    ),
-                )
-                generated_new = True
-                wf1: str = _body_result[0]
-                m1: str = _body_result[1]
-                p1 = _body_result[2]
-                await _commit_slot(
-                    client,
-                    project_id=project_id,
-                    slot="body",
-                    workflow_id=wf1,
-                    media_id=m1,
-                    warnings=warnings,
-                    local_path=p1,
-                )
-                workflow_ids.append(wf1)
-                media_ids.append(m1)
-                image_paths.append(str(p1) if p1 is not None else None)
-                # Persist again with both slots
-                _record_partial_with_download_status(
-                    recorder,
-                    row_id=row_id,
-                    workflow_ids=list(workflow_ids),
-                    primary_media_ids=list(media_ids),
-                    image_paths=image_paths,
-                    prior=prior,
-                    face=face,
-                    body=body,
-                )
-                log.info(
-                    "character_create.body_done",
-                    workflow_id=wf1,
-                    media_id=m1,
-                )
-            else:
-                log.info(
-                    "character_create.body_skipped_already_recorded",
-                    workflow_id=workflow_ids[1],
-                )
-
-        # ------------------------------------------------------------------
-        # Step 6: PATCH entity (free REST — sets display_name + workflow_ids)
-        # ------------------------------------------------------------------
-        await client.patch_entity(  # type: ignore[attr-defined]
+        await _finalize_character_saga(
+            client,
+            recorder,
+            state,
             project_id=project_id,
-            entity_id=entity_id,
-            display_name=name,
-            workflow_ids=workflow_ids,
+            name=name,
+            face=face,
+            body=body,
             voice=voice,
             personality=personality,
         )
-        log.info(
-            "character_create.entity_patched",
-            entity_id=entity_id,
-            workflow_count=len(workflow_ids),
-        )
-
-        # ------------------------------------------------------------------
-        # Step 7: record SUCCEEDED
-        # ------------------------------------------------------------------
-        slot_models = _resolved_slot_models(
-            prior, slot_count=len(workflow_ids), face=face, body=body
-        )
-        recorder.record_character_completed(
-            row_id=row_id,
-            workflow_ids=workflow_ids,
-            primary_media_ids=media_ids,
-            voice=voice,
-            personality=personality,
-            image_paths=image_paths,
-            # The face slot's model: kept on resume, unknown for a pre-fix slot.
-            model=next(iter(slot_models), None),
-            slot_models=slot_models,
-        )
-        log.info("character_create.completed", entity_id=entity_id, name=name)
-        log.info(
-            "character.create_completed",
-            entity_id=entity_id,
-            workflow_count=len(workflow_ids),
-        )
-
     except Exception as exc:
-        # Record FAILED while preserving any partial workflow/media ids already
-        # accumulated.  The row is kept intact so the next invocation can
-        # detect the STARTED row via find_incomplete_character and resume.
-        # NOTE: find_incomplete_character queries for status='started', so we
-        # do NOT flip to FAILED here — the row stays STARTED for recoverability.
-        # We DO record the partial data though.
         _record_partial_with_download_status(
             recorder,
-            row_id=row_id,
-            workflow_ids=list(workflow_ids),
-            primary_media_ids=list(media_ids),
-            image_paths=image_paths,
-            prior=prior,
+            row_id=state.row_id,
+            workflow_ids=list(state.workflow_ids),
+            primary_media_ids=list(state.media_ids),
+            image_paths=state.image_paths,
+            prior=state.prior,
             face=face,
             body=body,
         )
@@ -643,25 +597,25 @@ async def character_create(
             client,
             recorder,
             project_id=project_id,
-            entity_id=entity_id,
-            row_id=row_id,
+            entity_id=state.entity_id,
+            row_id=state.row_id,
             exc=exc,
-            workflow_ids=workflow_ids,
-            generated_new=generated_new,
+            workflow_ids=state.workflow_ids,
+            generated_new=state.generated_new,
         )
-        _log_character_create_failure(exc, entity_id)
+        _log_character_create_failure(exc, state.entity_id)
         raise
 
     return CharacterCreateResult(
-        entity_id=entity_id,
+        entity_id=state.entity_id,
         project_id=project_id,
-        workflow_ids=tuple(workflow_ids),
-        primary_media_ids=tuple(media_ids),
+        workflow_ids=tuple(state.workflow_ids),
+        primary_media_ids=tuple(state.media_ids),
         name=name,
         voice=voice,
-        image_paths=tuple(image_paths),
-        generated_new=generated_new,
-        warnings=tuple(warnings),
+        image_paths=tuple(state.image_paths),
+        generated_new=state.generated_new,
+        warnings=tuple(state.warnings),
     )
 
 

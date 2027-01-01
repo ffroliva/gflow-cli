@@ -1634,6 +1634,76 @@ class _RetentionCandidate:
     marker_mtime: float
 
 
+def _collect_retention_candidates(
+    root: Path, root_resolved: Path
+) -> tuple[list[_RetentionCandidate], list[_RetentionCandidate]]:
+    complete: list[_RetentionCandidate] = []
+    pending: list[_RetentionCandidate] = []
+    for day in sorted(p for p in root.iterdir() if p.is_dir()):
+        if _is_reparse_point(day):
+            continue
+        for bundle in sorted(p for p in day.iterdir() if p.is_dir()):
+            try:
+                _classify_for_retention(bundle, root_resolved, complete, pending)
+            except OSError:
+                continue
+    return complete, pending
+
+
+def _prune_complete_bundles(
+    complete: list[_RetentionCandidate],
+    root_resolved: Path,
+    *,
+    max_complete: int,
+    max_complete_bytes: int,
+) -> tuple[int, int]:
+    complete.sort(key=lambda c: c.sort_key, reverse=True)
+    kept_bytes = 0
+    pruned = 0
+    freed = 0
+    for index, cand in enumerate(complete):
+        kept_bytes += cand.size
+        if index < max_complete and kept_bytes <= max_complete_bytes:
+            continue
+        got = _safe_delete_bundle(cand.path, root_resolved)
+        if got:
+            freed += got
+            pruned += 1
+    return pruned, freed
+
+
+def _prune_pending_bundles(
+    pending: list[_RetentionCandidate],
+    root_resolved: Path,
+    *,
+    max_pending: int,
+    max_pending_bytes: int,
+    max_pending_age_s: float,
+) -> tuple[int, int]:
+    now = time.time()
+    pending.sort(key=lambda c: c.marker_mtime)
+    survivors: list[_RetentionCandidate] = []
+    pruned = 0
+    freed = 0
+    for cand in pending:
+        if now - cand.marker_mtime > max_pending_age_s:
+            got = _safe_delete_bundle(cand.path, root_resolved)
+            if got:
+                freed += got
+                pruned += 1
+                continue
+        survivors.append(cand)
+    total_pending_bytes = sum(c.size for c in survivors)
+    while survivors and (len(survivors) > max_pending or total_pending_bytes > max_pending_bytes):
+        cand = survivors.pop(0)
+        total_pending_bytes -= cand.size
+        got = _safe_delete_bundle(cand.path, root_resolved)
+        if got:
+            freed += got
+            pruned += 1
+    return pruned, freed
+
+
 def _run_retention_locked(
     root: Path,
     *,
@@ -1643,61 +1713,26 @@ def _run_retention_locked(
     max_pending_bytes: int,
     max_pending_age_s: float,
 ) -> None:
-    complete: list[_RetentionCandidate] = []
-    pending: list[_RetentionCandidate] = []
     root_resolved = root.resolve()
-    for day in sorted(p for p in root.iterdir() if p.is_dir()):
-        if _is_reparse_point(day):
-            continue
-        for bundle in sorted(p for p in day.iterdir() if p.is_dir()):
-            try:
-                _classify_for_retention(bundle, root_resolved, complete, pending)
-            except OSError:
-                continue
-
-    freed = 0
-    pruned_complete = 0
-    pruned_pending = 0
-
-    # Complete bundles: keep the newest within BOTH caps, prune the rest.
-    complete.sort(key=lambda c: c.sort_key, reverse=True)  # newest first
-    kept_bytes = 0
-    for index, cand in enumerate(complete):
-        kept_bytes += cand.size
-        if index < max_complete and kept_bytes <= max_complete_bytes:
-            continue
-        got = _safe_delete_bundle(cand.path, root_resolved)
-        if got:
-            freed += got
-            pruned_complete += 1
-
-    # Pending (unlocked, no valid manifest): stale by age, then over-cap oldest-first.
-    now = time.time()
-    pending.sort(key=lambda c: c.marker_mtime)  # oldest first
-    survivors: list[_RetentionCandidate] = []
-    for cand in pending:
-        if now - cand.marker_mtime > max_pending_age_s:
-            got = _safe_delete_bundle(cand.path, root_resolved)
-            if got:
-                freed += got
-                pruned_pending += 1
-                continue
-        survivors.append(cand)
-    total_pending_bytes = sum(c.size for c in survivors)
-    while survivors and (len(survivors) > max_pending or total_pending_bytes > max_pending_bytes):
-        cand = survivors.pop(0)
-        # Subtract on pop regardless of outcome: a bundle the loop cannot
-        # delete (reparse point, locked file) must not keep inflating the
-        # working total, or one refused bundle condemns every healthy one.
-        total_pending_bytes -= cand.size
-        got = _safe_delete_bundle(cand.path, root_resolved)
-        if got:
-            freed += got
-            pruned_pending += 1
-
+    complete, pending = _collect_retention_candidates(root, root_resolved)
+    pruned_complete, freed_complete = _prune_complete_bundles(
+        complete,
+        root_resolved,
+        max_complete=max_complete,
+        max_complete_bytes=max_complete_bytes,
+    )
+    pruned_pending, freed_pending = _prune_pending_bundles(
+        pending,
+        root_resolved,
+        max_pending=max_pending,
+        max_pending_bytes=max_pending_bytes,
+        max_pending_age_s=max_pending_age_s,
+    )
     if pruned_complete or pruned_pending:
         emit_retention_pruned(
-            complete_count=pruned_complete, pending_count=pruned_pending, bytes_freed=freed
+            complete_count=pruned_complete,
+            pending_count=pruned_pending,
+            bytes_freed=freed_complete + freed_pending,
         )
 
 
@@ -1752,6 +1787,24 @@ def _candidate(bundle: Path, *, marker_mtime: float = 0.0) -> _RetentionCandidat
     )
 
 
+def _has_only_allowed_bundle_entries(bundle: Path) -> bool:
+    try:
+        for entry in bundle.iterdir():
+            if entry.is_dir():
+                if entry.name != "sensitive" or _is_reparse_point(entry):
+                    return False
+                if any(
+                    not sub.is_file() or sub.name not in _ALLOWED_SENSITIVE_FILES
+                    for sub in entry.iterdir()
+                ):
+                    return False
+            elif entry.name not in _ALLOWED_TOP_FILES:
+                return False
+    except OSError:
+        return False
+    return True
+
+
 def _valid_manifest(bundle: Path) -> dict[str, object] | None:
     """Bounded parse + exact schema/artifact-set validation (S37); the parsed manifest, or None."""
     manifest = bundle / "manifest.json"
@@ -1768,18 +1821,7 @@ def _valid_manifest(bundle: Path) -> dict[str, object] | None:
     document = cast("dict[str, object]", parsed) if isinstance(parsed, dict) else {}
     if document.get("schema") != "gflow-incident-v1":
         return None
-    # Exact artifact universe: any unknown entry → not ours → untouched.
-    try:
-        for entry in bundle.iterdir():
-            if entry.is_dir():
-                if entry.name != "sensitive" or _is_reparse_point(entry):
-                    return None
-                for sub in entry.iterdir():
-                    if not sub.is_file() or sub.name not in _ALLOWED_SENSITIVE_FILES:
-                        return None
-            elif entry.name not in _ALLOWED_TOP_FILES:
-                return None
-    except OSError:
+    if not _has_only_allowed_bundle_entries(bundle):
         return None
     return document
 

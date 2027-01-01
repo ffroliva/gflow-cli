@@ -30,7 +30,7 @@ from __future__ import annotations
 import random
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -461,6 +461,134 @@ def _downloaded_work(
     return extra[:room], max(len(extra) - room, 0)
 
 
+@dataclass
+class _SyncTotals:
+    names_written: int = 0
+    ghosts_marked: int = 0
+    ghosts_cleared: int = 0
+    projects_gone: int = 0
+    incomplete_projects: int = 0
+    rows_still_nameless: int = 0
+    failures: list[tuple[str, Exception]] = field(default_factory=list[tuple[str, Exception]])
+
+
+def _sync_work_plan(
+    repo: Any,
+    settings: Any,
+    *,
+    profile_name: str,
+    max_projects: int | None,
+    limit: int | None,
+    since: datetime | None,
+    project_ids: Sequence[str] | None,
+) -> tuple[list[Any], int, bool, tuple[float, float]]:
+    effective_limit = (
+        limit
+        if max_projects is None
+        else max_projects
+        if limit is None
+        else min(limit, max_projects)
+    )
+    work = list(
+        repo.list_nameless_asset_projects(
+            profile_name, limit=effective_limit, since=since, project_ids=project_ids
+        )
+    )
+    mirrors = hasattr(repo, "downloaded_projects")
+    extra, unchecked = _downloaded_work(
+        repo, profile_name, since, work, project_ids, effective_limit
+    )
+    work += extra
+    if max_projects is not None:
+        work = work[:max_projects]
+    jitter_spec: Any = getattr(settings, "jitter_range", None)
+    jitter = (
+        parse_jitter_range(jitter_spec)
+        if isinstance(jitter_spec, str) and jitter_spec.strip()
+        else _DEFAULT_JITTER_RANGE
+    )
+    return work, unchecked, mirrors, jitter
+
+
+def _sync_one_project(
+    client: Any,
+    repo: Any,
+    *,
+    profile_name: str,
+    row: Any,
+    dry_run: bool,
+    mirrors: bool,
+    parse_listing: Callable[[Any], ListingParse],
+    totals: _SyncTotals,
+) -> None:
+    project_id = str(row.flow_project_id)
+    try:
+        parsed = _read_listing(client, project_id, parse_listing)
+    except ProjectGone:
+        totals.projects_gone += 1
+        if not dry_run and mirrors:
+            collection_mirror.mark_project_gone(repo, profile_name, project_id)
+        log.info("sync.project_gone", project_id=project_id)
+        return
+    except (WafRejectionError, AuthExpiredError):
+        raise
+    except Exception as exc:  # noqa: BLE001 — per-project isolation is the contract
+        totals.failures.append((project_id, exc))
+        log.info("sync.project_failed", project_id=project_id, error=type(exc).__name__)
+        return
+
+    counts = _apply_project(repo, profile_name, project_id, row, parsed, dry_run=dry_run)
+    if not dry_run and mirrors:
+        collection_mirror.apply_listing_to(
+            repo,
+            profile_name,
+            project_id,
+            present=parsed.present,
+            archived=parsed.archived,
+            complete=parsed.complete,
+        )
+    totals.names_written += counts.names
+    totals.ghosts_marked += counts.ghosts
+    totals.ghosts_cleared += counts.cleared
+    totals.rows_still_nameless += counts.nameless
+    totals.incomplete_projects += counts.absent_unproven
+
+
+def _finalize_sync_summary(
+    work: Sequence[Any], totals: _SyncTotals, *, unchecked: int, dry_run: bool
+) -> SyncSummary:
+    summary = SyncSummary(
+        downloaded_unchecked=unchecked,
+        projects_visited=len(work),
+        names_written=totals.names_written,
+        ghosts_marked=totals.ghosts_marked,
+        rows_still_nameless=totals.rows_still_nameless,
+        failures=tuple(totals.failures),
+        ghosts_cleared=totals.ghosts_cleared,
+        projects_gone=totals.projects_gone,
+        incomplete_projects=totals.incomplete_projects,
+    )
+    log.info(
+        "sync.summary",
+        projects_visited=summary.projects_visited,
+        names_written=summary.names_written,
+        ghosts_marked=summary.ghosts_marked,
+        ghosts_cleared=summary.ghosts_cleared,
+        rows_still_nameless=summary.rows_still_nameless,
+        failures=len(summary.failures),
+        dry_run=dry_run,
+    )
+    if totals.failures:
+        if len(totals.failures) == len(work):
+            raise totals.failures[0][1]
+        msg = (
+            f"{len(totals.failures)} of {len(work)} projects failed; "
+            f"{totals.names_written} names written, {totals.ghosts_marked} ghosts marked"
+        )
+        raise SyncPartialError(msg, summary=summary)
+    return summary
+
+
 def run_sync(
     client: Any,
     repo: Any,
@@ -481,68 +609,18 @@ def run_sync(
     ``repo.list_nameless_asset_projects`` / ``set_asset_display_name`` /
     ``mark_asset_missing_remote`` / ``list_missing_remote_media`` /
     ``clear_missing_remote``. Contract: tests/services/test_catalog_sync.py.
-
-    ``limit`` / ``since`` / ``project_ids`` pass straight through to the repo
-    query; ``max_projects`` is the hard visit cap and is folded into the repo
-    ``limit`` (``min`` of the two when both are set). ``parse_listing`` turns
-    what the client returns into a :class:`ListingParse`: the labs envelope by
-    default, :func:`parse_project_contents` on flow.google.com (#1815).
-
-    Raises:
-        ConfigurationError: ``history_prompts == "redacted"`` — refused before
-            any repo/client call (sync stores remote display names).
-        WafRejectionError: re-raised RAW mid-sweep; the whole run aborts
-            (continuing escalates the WAF score), earlier writes stay committed.
-        AuthExpiredError: re-raised RAW mid-sweep; systemic — every later
-            project would 401 too. The standard handler renders the
-            "gflow auth login" remediation; earlier writes stay committed.
-        SyncPartialError: some projects failed, at least one succeeded —
-            ``.summary`` carries the SyncSummary including failure records.
-        Exception: all visited projects failed — the FIRST failure re-raised.
-            Repo write errors also propagate raw: local failures are systemic,
-            earlier writes stay committed, and an idempotent re-run resumes.
     """
     ensure_prompts_stored(settings)
-
-    # Scoping is pushed down to the repo (SQL-side): ``max_projects`` folds
-    # into the ``limit`` passed through, so the DB caps the project count
-    # instead of Python slicing an over-fetched list.
-    effective_limit = (
-        limit
-        if max_projects is None
-        else max_projects
-        if limit is None
-        else min(limit, max_projects)
+    work, unchecked, mirrors, (jitter_low, jitter_high) = _sync_work_plan(
+        repo,
+        settings,
+        profile_name=profile_name,
+        max_projects=max_projects,
+        limit=limit,
+        since=since,
+        project_ids=project_ids,
     )
-    work = list(
-        repo.list_nameless_asset_projects(
-            profile_name, limit=effective_limit, since=since, project_ids=project_ids
-        )
-    )
-    mirrors = hasattr(repo, "downloaded_projects")
-    extra, unchecked = _downloaded_work(
-        repo, profile_name, since, work, project_ids, effective_limit
-    )
-    work += extra
-    if max_projects is not None:
-        # ponytail: safety-net slice for repo implementations that ignore
-        # ``limit`` — the SQL cap above is the real mechanism.
-        work = work[:max_projects]
-    jitter_spec: Any = getattr(settings, "jitter_range", None)
-    jitter_low, jitter_high = (
-        parse_jitter_range(jitter_spec)
-        if isinstance(jitter_spec, str) and jitter_spec.strip()
-        else _DEFAULT_JITTER_RANGE
-    )
-
-    names_written = 0
-    ghosts_marked = 0
-    ghosts_cleared = 0
-    projects_gone = 0
-    incomplete_projects = 0
-    rows_still_nameless = 0
-    failures: list[tuple[str, Exception]] = []
-
+    totals = _SyncTotals()
     for index, row in enumerate(work):
         project_id = str(row.flow_project_id)
         if index > 0 and jitter_high > 0:
@@ -550,69 +628,14 @@ def run_sync(
         if on_progress is not None:
             on_progress(f"[{index + 1}/{len(work)}] project {project_id}")
         log.info("sync.project_started", project_id=project_id, index=index, total=len(work))
-        try:
-            parsed = _read_listing(client, project_id, parse_listing)
-        except ProjectGone:
-            # Deleted in Flow: nothing to name, and its rows are left as they are (#1815).
-            projects_gone += 1
-            if not dry_run and mirrors:
-                collection_mirror.mark_project_gone(repo, profile_name, project_id)
-            log.info("sync.project_gone", project_id=project_id)
-            continue
-        except (WafRejectionError, AuthExpiredError):
-            # Systemic failures abort the whole run, propagated raw. WAF 403:
-            # continuing escalates the WAF score. Auth expiry: every later
-            # project would 401 too (the standard handler renders the
-            # "gflow auth login" remediation). Earlier writes stay committed.
-            raise
-        except Exception as exc:  # noqa: BLE001 — per-project isolation is the contract
-            failures.append((project_id, exc))
-            log.info("sync.project_failed", project_id=project_id, error=type(exc).__name__)
-            continue
-
-        counts = _apply_project(repo, profile_name, project_id, row, parsed, dry_run=dry_run)
-        if not dry_run and mirrors:
-            collection_mirror.apply_listing_to(
-                repo,
-                profile_name,
-                project_id,
-                present=parsed.present,
-                archived=parsed.archived,
-                complete=parsed.complete,
-            )
-        names_written += counts.names
-        ghosts_marked += counts.ghosts
-        ghosts_cleared += counts.cleared
-        rows_still_nameless += counts.nameless
-        incomplete_projects += counts.absent_unproven
-
-    summary = SyncSummary(
-        downloaded_unchecked=unchecked,
-        projects_visited=len(work),
-        names_written=names_written,
-        ghosts_marked=ghosts_marked,
-        rows_still_nameless=rows_still_nameless,
-        failures=tuple(failures),
-        ghosts_cleared=ghosts_cleared,
-        projects_gone=projects_gone,
-        incomplete_projects=incomplete_projects,
-    )
-    log.info(
-        "sync.summary",
-        projects_visited=summary.projects_visited,
-        names_written=summary.names_written,
-        ghosts_marked=summary.ghosts_marked,
-        ghosts_cleared=summary.ghosts_cleared,
-        rows_still_nameless=summary.rows_still_nameless,
-        failures=len(summary.failures),
-        dry_run=dry_run,
-    )
-    if failures:
-        if len(failures) == len(work):
-            raise failures[0][1]  # every project failed — surface the first typed error raw
-        msg = (
-            f"{len(failures)} of {len(work)} projects failed; "
-            f"{names_written} names written, {ghosts_marked} ghosts marked"
+        _sync_one_project(
+            client,
+            repo,
+            profile_name=profile_name,
+            row=row,
+            dry_run=dry_run,
+            mirrors=mirrors,
+            parse_listing=parse_listing,
+            totals=totals,
         )
-        raise SyncPartialError(msg, summary=summary)
-    return summary
+    return _finalize_sync_summary(work, totals, unchecked=unchecked, dry_run=dry_run)
