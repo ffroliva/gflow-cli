@@ -111,7 +111,7 @@ try {
         Invoke-SetupCheck
         if ($LASTEXITCODE -ne 0) { throw 'Setup unavailable after upgrade' }
     } elseif ($hasUvTool) { Write-Host 'Keeping your existing installation. To upgrade, run gflow update.' }
-    if ($interactive) { & $gflow setup } else { & $gflow setup --non-interactive }
+    if ($interactive) { Invoke-Native { & $gflow setup } } else { Invoke-Native { & $gflow setup --non-interactive } }
     exit $LASTEXITCODE
 } catch {
     [Console]::Error.WriteLine("gflow-cli bootstrap failed: $($_.Exception.Message)")

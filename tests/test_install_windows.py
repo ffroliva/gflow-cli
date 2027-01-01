@@ -33,6 +33,7 @@ def _run_installer(
     installed: bool = False,
     foreign_gflow: bool = False,
     setup_exit: int = 0,
+    setup_stderr: bool = False,
     help_exit: int = 0,
     pinned_spec: str = "",
     extras: str = "",
@@ -71,7 +72,8 @@ def _run_installer(
         # Like the real CLI, explain a refusal on stderr: Windows PowerShell 5.1 can throw on it.
         + ('if "%1 %2"=="setup --help" echo Error: refused 1>&2\r\n' if help_exit else "")
         + f'if "%1 %2"=="setup --help" exit /b {help_exit}\r\n'
-        f'if "%1"=="setup" exit /b {setup_exit}\r\n'
+        + ('if "%1"=="setup" echo Error: setup findings 1>&2\r\n' if setup_stderr else "")
+        + f'if "%1"=="setup" exit /b {setup_exit}\r\n'
         "exit /b 0\r\n",
         encoding="utf-8",
     )
@@ -215,3 +217,19 @@ def test_uv_stderr_survives_when_caller_redirects_error_output(
     assert result.returncode == 0, result.stdout + result.stderr
     calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
     assert any("uv tool list" in line for line in calls)
+
+
+def test_setup_status_survives_when_caller_redirects_error_output(
+    powershell: str, tmp_path: Path
+) -> None:
+    result = _run_installer(
+        tmp_path,
+        powershell,
+        installed=True,
+        setup_exit=33,
+        setup_stderr=True,
+        redirect_stderr=True,
+    )
+    assert result.returncode == 33, result.stdout + result.stderr
+    calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
+    assert "gflow setup --non-interactive" in calls

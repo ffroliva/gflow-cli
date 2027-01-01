@@ -15,8 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   print the `uv tool install "gflow-cli[<extras>]@latest"` command that removes it while
   keeping extras such as `[tts]`; a range constraint still gets the upgrade prompt. The
   PowerShell installer also no longer stops when a caller redirects its error output while
-  its `uv` calls write to stderr (not measured: Windows PowerShell 5.1 was unavailable;
-  `tests/test_install_windows.py` on a Windows runner settles it).
+  its `uv` or `gflow setup` calls write to stderr, preserving the setup exit status (not
+  measured: Windows PowerShell 5.1 was unavailable; `tests/test_install_windows.py` on a
+  Windows runner settles it).
 
 ## [0.126.0] — 2026-12-31
 
