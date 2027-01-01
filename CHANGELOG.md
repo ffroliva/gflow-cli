@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Installer guidance for pinned uv tools and redirected stderr (#2373).** A uv tool
+  installed with a version constraint (for example `gflow-cli==0.123.0`) cannot be
+  upgraded by `uv tool upgrade`. The Bash and PowerShell installers now name the pin and
+  print the `uv tool install "gflow-cli[<extras>]@latest"` command that removes it while
+  keeping extras such as `[tts]`. The PowerShell installer also no longer stops when a
+  caller redirects its error output while its `uv` calls write to stderr.
+
 ## [0.126.0] — 2026-12-31
 
 ### Changed

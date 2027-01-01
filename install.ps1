@@ -44,9 +44,12 @@ try {
         [IO.File]::Copy((Join-Path $extract 'uv.exe'), $uv)
     }
 
-    $toolList = (& $uv tool list | Out-String)
+    # Windows PowerShell 5.1 turns redirected stderr of a native command into an error under 'Stop'.
+    function Invoke-Native { param([scriptblock]$Command) $ErrorActionPreference = 'Continue'; & $Command }
+    $toolList = (Invoke-Native { & $uv tool list --show-version-specifiers --show-extras } | Out-String)
+    if ($LASTEXITCODE -ne 0) { $toolList = (Invoke-Native { & $uv tool list } | Out-String) }
     if ($LASTEXITCODE -ne 0) { throw 'uv could not inspect its installed tools' }
-    $toolBin = (& $uv tool dir --bin | Out-String).Trim()
+    $toolBin = (Invoke-Native { & $uv tool dir --bin } | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $toolBin -notmatch '^(?:[a-z]:[\\/]|\\\\)') { throw 'uv could not locate its tool launchers' }
     $gflow = Get-Command (Join-Path $toolBin 'gflow') -CommandType Application -ErrorAction SilentlyContinue
     $hasUvTool = $toolList -match '(?im)^gflow-cli(?:\s|$)'
@@ -55,15 +58,29 @@ try {
         throw 'gflow is already installed outside this uv tool. Use pipx upgrade gflow-cli or python -m pip install --upgrade gflow-cli in its original environment.'
     }
     if (-not $hasUvTool) {
-        & $uv tool install gflow-cli
+        Invoke-Native { & $uv tool install gflow-cli }
         if ($LASTEXITCODE -ne 0) { throw 'uv tool install gflow-cli failed' }
         $gflow = Get-Command (Join-Path $toolBin 'gflow') -CommandType Application -ErrorAction SilentlyContinue
-        $toolList = (& $uv tool list | Out-String)
+        $toolList = (Invoke-Native { & $uv tool list } | Out-String)
         if ($LASTEXITCODE -ne 0) { throw 'Could not verify uv tool installation' }
     }
     if (!$gflow -or $toolList -notmatch '(?im)^gflow-cli\s+v(\S+)') { throw 'Broken uv installation. Repair with uv tool install --reinstall gflow-cli' }
     $version = $Matches[1]
     $gflow = $gflow.Source
+    $gflowSpec = ''
+    $gflowExtras = ''
+    if ($toolList -match '(?im)^gflow-cli\s+v\S+(.*)$') {
+        $specLine = $Matches[1]
+        if ($specLine -match '\[required: ([^\]]+)\]') { $gflowSpec = $Matches[1] }
+        if ($specLine -match '\[extras: ([^\]]+)\]') { $gflowExtras = ($Matches[1] -replace '\s*,\s*', ',') }
+    }
+    function Get-UpgradeCommand {
+        if ($gflowSpec) {
+            if ($gflowExtras) { return ('uv tool install "gflow-cli[' + $gflowExtras + ']@latest"') }
+            return 'uv tool install gflow-cli@latest'
+        }
+        return 'uv tool upgrade gflow-cli'
+    }
 
     $uvDir = Split-Path -Parent $uv
     foreach ($dir in @($uvDir, $toolBin) | Select-Object -Unique) {
@@ -80,12 +97,13 @@ try {
     Invoke-SetupCheck
     if ($LASTEXITCODE -ne 0) {
         if ($LASTEXITCODE -ne 2) { throw 'Setup check failed. Inspect gflow config list --show-origin before retrying.' }
+        if ($gflowSpec) { throw "gflow-cli is pinned to $gflowSpec, so 'gflow setup' is unavailable. Remove the pin and reinstall: $(Get-UpgradeCommand)" }
         if (!$hasUvTool -or !$interactive -or (Read-Host 'Upgrade with uv tool upgrade gflow-cli? [y/N]') -notmatch '^(y|yes)$') {
             throw 'Setup unavailable. Run uv tool upgrade gflow-cli and retry.'
         }
-        & $uv tool upgrade gflow-cli
+        Invoke-Native { & $uv tool upgrade gflow-cli }
         if ($LASTEXITCODE -ne 0) { throw 'Upgrade failed' }
-        $toolList = (& $uv tool list | Out-String)
+        $toolList = (Invoke-Native { & $uv tool list } | Out-String)
         if ($LASTEXITCODE -ne 0 -or $toolList -notmatch '(?im)^gflow-cli\s+v(\S+)') { throw 'Upgrade could not be verified' }
         Assert-GflowVersion $Matches[1]
         Invoke-SetupCheck

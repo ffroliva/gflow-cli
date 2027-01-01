@@ -27,16 +27,26 @@ def _run_installer(
     foreign_gflow: bool = False,
     setup_exit: int = 0,
     help_exit: int = 0,
+    pinned_spec: str = "",
+    extras: str = "",
+    uv_stderr: bool = False,
+    redirect_stderr: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     bindir = tmp_path / "tool bin"
     bindir.mkdir()
     calls = tmp_path / "calls.txt"
     uv = tmp_path / "uv.cmd"
+    list_line = "gflow-cli v1.0.0"
+    if pinned_spec:
+        list_line = f"gflow-cli v0.123.0 [required: {pinned_spec}]"
+        if extras:
+            list_line += f" [extras: {extras}]"
     uv.write_text(
         "@echo off\r\n"
         'echo uv %*>>"%INSTALL_CALLS%"\r\n'
-        'if "%1 %2 %3"=="tool dir --bin" echo %UV_TOOL_BIN_DIR%\r\n'
-        'if "%1 %2"=="tool list" if exist "%UV_TOOL_BIN_DIR%\\gflow.cmd" echo gflow-cli v1.0.0\r\n'
+        + ("echo uv diagnostic 1>&2\r\n" if uv_stderr else "")
+        + 'if "%1 %2 %3"=="tool dir --bin" echo %UV_TOOL_BIN_DIR%\r\n'
+        + f'if "%1 %2"=="tool list" if exist "%UV_TOOL_BIN_DIR%\\gflow.cmd" echo {list_line}\r\n'
         + ('if "%1 %2"=="tool install" exit /b 9\r\n' if fail_install else "")
         + 'if "%1 %2"=="tool install" copy "%~dp0stub.cmd" "%UV_TOOL_BIN_DIR%\\gflow.cmd" >nul\r\n'
         + "exit /b 0\r\n",
@@ -73,6 +83,12 @@ def _run_installer(
             "-Command",
             "$PSNativeCommandUseErrorActionPreference=$true; "
             "& $env:INSTALL_SCRIPT -NonInteractive; exit $LASTEXITCODE",
+        ]
+    if redirect_stderr:
+        env["INSTALL_SCRIPT"] = str(script)
+        invocation = [
+            "-Command",
+            "& $env:INSTALL_SCRIPT -NonInteractive 2>&1; exit $LASTEXITCODE",
         ]
     return subprocess.run(
         [powershell, "-NoProfile", *invocation],
@@ -133,3 +149,44 @@ def test_bad_configuration_does_not_suggest_upgrade(powershell: str, tmp_path: P
     assert result.returncode == 11
     assert "gflow config" in result.stderr
     assert "upgrade" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("extras", "expected_command"),
+    [
+        ("", "uv tool install gflow-cli@latest"),
+        ("tts", 'uv tool install "gflow-cli[tts]@latest"'),
+    ],
+)
+def test_pinned_uv_tool_gives_pin_and_reinstall_command(
+    powershell: str, tmp_path: Path, extras: str, expected_command: str
+) -> None:
+    result = _run_installer(
+        tmp_path,
+        powershell,
+        installed=True,
+        help_exit=2,
+        pinned_spec="==0.123.0",
+        extras=extras,
+    )
+    assert result.returncode == 11
+    combined = result.stdout + result.stderr
+    assert "==0.123.0" in combined
+    assert expected_command in combined
+    calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
+    assert not any(line.startswith("uv tool upgrade") for line in calls)
+
+
+def test_uv_stderr_survives_when_caller_redirects_error_output(
+    powershell: str, tmp_path: Path
+) -> None:
+    result = _run_installer(
+        tmp_path,
+        powershell,
+        installed=True,
+        uv_stderr=True,
+        redirect_stderr=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
+    assert any("uv tool list" in line for line in calls)

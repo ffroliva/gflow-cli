@@ -145,13 +145,37 @@ read_uv_tool_state() {
   TOOL_BIN_DIR="$("$UV_BIN" tool dir --bin 2>/dev/null)" || die "Failed to query uv tool dir."
   case "$TOOL_BIN_DIR" in /*) ;; *) die "Unexpected uv tool dir: $TOOL_BIN_DIR" ;; esac
   UV_GFLOW="$TOOL_BIN_DIR/gflow"
-  list="$("$UV_BIN" tool list 2>/dev/null)" || die "Failed to query uv tool list."
-  UV_HAS_GFLOW=0; UV_VERSION_INSTALLED=""
+  list="$("$UV_BIN" tool list --show-version-specifiers --show-extras 2>/dev/null)" \
+    || list="$("$UV_BIN" tool list 2>/dev/null)" || die "Failed to query uv tool list."
+  UV_HAS_GFLOW=0; UV_VERSION_INSTALLED=""; UV_VERSION_SPEC=""; UV_EXTRAS=""
   while read -r line version rest; do
-    if [ "$line" = gflow-cli ]; then UV_HAS_GFLOW=1; UV_VERSION_INSTALLED="${version#v}"; break; fi
+    if [ "$line" = gflow-cli ]; then
+      UV_HAS_GFLOW=1; UV_VERSION_INSTALLED="${version#v}"
+      case "$rest" in
+        *"[required: "*)
+          UV_VERSION_SPEC="${rest#*\[required: }"
+          UV_VERSION_SPEC="${UV_VERSION_SPEC%%\]*}" ;;
+      esac
+      case "$rest" in
+        *"[extras: "*)
+          UV_EXTRAS="${rest#*\[extras: }"
+          UV_EXTRAS="${UV_EXTRAS%%\]*}" ;;
+      esac
+      break
+    fi
   done <<EOF
 $list
 EOF
+}
+
+upgrade_hint() {
+  if [ -z "$UV_VERSION_SPEC" ]; then
+    printf 'uv tool upgrade gflow-cli'
+  elif [ -z "$UV_EXTRAS" ]; then
+    printf 'uv tool install gflow-cli@latest'
+  else
+    printf 'uv tool install "gflow-cli[%s]@latest"' "$(printf '%s' "$UV_EXTRAS" | tr -d ' ')"
+  fi
 }
 
 verify_launcher() {
@@ -200,7 +224,9 @@ verify_launcher
 if PATH="$CHILD_PATH" "$UV_GFLOW" setup --help >/dev/null 2>&1; then
   [ "$WAS_EXISTING" -eq 1 ] && printf 'gflow-cli is already installed via uv (update anytime with: gflow update)\n'
 elif [ "$?" -ne 2 ]; then die "Setup check failed. Inspect gflow config list --show-origin before retrying."
-elif [ "$WAS_EXISTING" -eq 0 ]; then die "Installed gflow does not support 'gflow setup'. Try: uv tool upgrade gflow-cli"
+elif [ "$WAS_EXISTING" -eq 0 ]; then die "Installed gflow does not support 'gflow setup'. Try: $(upgrade_hint)"
+elif [ -n "$UV_VERSION_SPEC" ]; then
+  die "Installed gflow-cli is pinned to $UV_VERSION_SPEC, so 'gflow setup' is unavailable. Remove the pin and reinstall: $(upgrade_hint)"
 elif is_interactive; then
   printf "Installed gflow-cli lacks 'gflow setup'. Upgrade with 'uv tool upgrade gflow-cli'? [y/N]: "
   IFS= read -r reply || exit 130
