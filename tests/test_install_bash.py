@@ -794,36 +794,60 @@ def test_pinned_uv_tool_without_setup_names_pin_and_reinstall_command(
     assert "tool upgrade" not in uv_log.read_text(encoding="utf-8")
 
 
-def test_range_constraint_without_setup_keeps_upgrade_guidance(tmp_path: Path) -> None:
-    """A range constraint can still upgrade to a setup-capable release, so it gets the hint."""
-    fake_uv_bin = tmp_path / "uv_bin"
-    tool_bin = tmp_path / "tool_bin"
-    uv_log = tmp_path / "uv.log"
-    gflow_log = tmp_path / "gflow.log"
-
+@pytest.mark.parametrize("spec", [">=0.100", "<0.124", "==0.123.*", ">=0.100, <0.124"])
+def test_range_constraint_keeps_the_upgrade_and_names_the_way_out(
+    tmp_path: Path, spec: str
+) -> None:
+    bindir = tmp_path / "bin"
+    log = tmp_path / "gflow.log"
     _make_fake_uv(
-        fake_uv_bin / "uv",
-        tool_bin,
-        uv_log,
-        gflow_log,
+        bindir / "uv",
+        bindir,
+        tmp_path / "uv.log",
+        log,
         installed=True,
-        required_spec=">=0.100",
+        required_spec=spec,
+        extras="tts, pptx",
     )
-    _write_exec(
-        tool_bin / "gflow",
-        _make_fake_gflow_script(gflow_log, has_setup=False, version_rc=0),
-    )
+    _write_exec(bindir / "gflow", _make_fake_gflow_script(log, has_setup=False))
+    result = _run_installer(tmp_path, ["--non-interactive"], path_prefix=[bindir])
+    assert result.returncode == 11
+    assert "Upgrade manually: uv tool upgrade gflow-cli" in result.stderr
+    assert spec in result.stderr
+    assert 'uv tool install "gflow-cli[tts,pptx]@latest"' in result.stderr
 
-    res = _run_installer(
-        tmp_path,
-        ["--non-interactive"],
-        path_prefix=[fake_uv_bin, tool_bin],
+
+def _refuse_uv_flag(uv: Path, flag: str) -> None:
+    """Make the fake ``uv`` reject ``flag`` like a release that does not know it."""
+    script = uv.read_text(encoding="utf-8")
+    refuse = f'case " $* " in *" {flag} "*) exit 2 ;; esac\n'
+    _write_exec(uv, script.replace("pipefail\n", "pipefail\n" + refuse, 1))
+
+
+def test_older_uv_still_names_the_pin_and_asks_for_extras(tmp_path: Path) -> None:
+    """Older uv reports the pin but refuses `--show-extras`."""
+    bindir = tmp_path / "bin"
+    log = tmp_path / "gflow.log"
+    uv = _make_fake_uv(
+        bindir / "uv", bindir, tmp_path / "uv.log", log, installed=True, required_spec="==0.123.0"
     )
-    assert res.returncode == 11
-    combined = res.stdout + res.stderr
-    assert "uv tool upgrade gflow-cli" in combined
-    assert "install gflow-cli@latest" not in combined
-    assert "tool upgrade" not in uv_log.read_text(encoding="utf-8")
+    _refuse_uv_flag(uv, "--show-extras")
+    _write_exec(bindir / "gflow", _make_fake_gflow_script(log, has_setup=False))
+    result = _run_installer(tmp_path, ["--non-interactive"], path_prefix=[bindir])
+    assert result.returncode == 11
+    assert "pinned to ==0.123.0" in result.stderr
+    assert "uv tool install gflow-cli@latest" in result.stderr
+    assert "cannot list extras" in result.stderr
+
+
+def test_uv_without_either_list_flag_still_finds_the_tool(tmp_path: Path) -> None:
+    bindir = tmp_path / "bin"
+    log = tmp_path / "gflow.log"
+    uv = _make_fake_uv(bindir / "uv", bindir, tmp_path / "uv.log", log, installed=True)
+    _refuse_uv_flag(uv, "--show-version-specifiers")
+    _write_exec(bindir / "gflow", _make_fake_gflow_script(log))
+    result = _run_installer(tmp_path, ["--non-interactive"], path_prefix=[bindir])
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_broken_uv_tool_missing_launcher_gives_repair_guidance_exits_11(tmp_path: Path) -> None:

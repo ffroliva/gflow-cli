@@ -145,9 +145,13 @@ read_uv_tool_state() {
   TOOL_BIN_DIR="$("$UV_BIN" tool dir --bin 2>/dev/null)" || die "Failed to query uv tool dir."
   case "$TOOL_BIN_DIR" in /*) ;; *) die "Unexpected uv tool dir: $TOOL_BIN_DIR" ;; esac
   UV_GFLOW="$TOOL_BIN_DIR/gflow"
-  list="$("$UV_BIN" tool list --show-version-specifiers --show-extras 2>/dev/null)" \
-    || list="$("$UV_BIN" tool list 2>/dev/null)" || die "Failed to query uv tool list."
-  UV_HAS_GFLOW=0; UV_VERSION_INSTALLED=""; UV_VERSION_SPEC=""; UV_EXTRAS=""
+  UV_HAS_GFLOW=0; UV_VERSION_INSTALLED=""; UV_VERSION_SPEC=""; UV_EXTRAS=""; UV_EXTRAS_NOTE=""
+  # Older uv has no --show-extras, and uv 0.4.0 has neither flag.
+  if ! list="$("$UV_BIN" tool list --show-version-specifiers --show-extras 2>/dev/null)"; then
+    UV_EXTRAS_NOTE=' - this uv cannot list extras, so name any you use, as in "gflow-cli[tts]@latest"'
+    list="$("$UV_BIN" tool list --show-version-specifiers 2>/dev/null)" \
+      || list="$("$UV_BIN" tool list 2>/dev/null)" || die "Failed to query uv tool list."
+  fi
   while read -r line version rest; do
     if [ "$line" = gflow-cli ]; then
       UV_HAS_GFLOW=1; UV_VERSION_INSTALLED="${version#v}"
@@ -168,20 +172,17 @@ $list
 EOF
 }
 
-upgrade_hint() {
-  if is_exact_pin "$UV_VERSION_SPEC"; then
-    if [ -z "$UV_EXTRAS" ]; then
-      printf 'uv tool install gflow-cli@latest'
-    else
-      printf 'uv tool install "gflow-cli[%s]@latest"' "$(printf '%s' "$UV_EXTRAS" | tr -d ' ')"
-    fi
-  else
-    printf 'uv tool upgrade gflow-cli'
-  fi
+# uv keeps a version constraint on upgrade. '@latest' drops it, along with any extra it does not name.
+unpin_command() {
+  if [ -z "$UV_EXTRAS" ]; then printf 'uv tool install gflow-cli@latest%s' "$UV_EXTRAS_NOTE"
+  else printf 'uv tool install "gflow-cli[%s]@latest"' "${UV_EXTRAS// /}"; fi
 }
 
-# `uv tool upgrade` still moves a range-constrained tool to a newer release, so only an exact `==` pin
-# makes the upgrade futile and warrants the reinstall command.
+unpin_hint() {
+  [ -z "$UV_VERSION_SPEC" ] || printf ' (if the version constraint %s blocks it, run: %s)' "$UV_VERSION_SPEC" "$(unpin_command)"
+}
+
+# Only an exact `==` pin rules every upgrade out; a range can still admit a newer release.
 is_exact_pin() {
   case "$1" in
     ==?*) ;;
@@ -239,9 +240,9 @@ verify_launcher
 if PATH="$CHILD_PATH" "$UV_GFLOW" setup --help >/dev/null 2>&1; then
   [ "$WAS_EXISTING" -eq 1 ] && printf 'gflow-cli is already installed via uv (update anytime with: gflow update)\n'
 elif [ "$?" -ne 2 ]; then die "Setup check failed. Inspect gflow config list --show-origin before retrying."
-elif [ "$WAS_EXISTING" -eq 0 ]; then die "Installed gflow does not support 'gflow setup'. Try: $(upgrade_hint)"
+elif [ "$WAS_EXISTING" -eq 0 ]; then die "Installed gflow does not support 'gflow setup'. Try: uv tool upgrade gflow-cli"
 elif is_exact_pin "$UV_VERSION_SPEC"; then
-  die "Installed gflow-cli is pinned to $UV_VERSION_SPEC, so 'gflow setup' is unavailable. Remove the pin and reinstall: $(upgrade_hint)"
+  die "Installed gflow-cli is pinned to $UV_VERSION_SPEC, so 'gflow setup' is unavailable. Remove the pin and reinstall: $(unpin_command)"
 elif is_interactive; then
   printf "Installed gflow-cli lacks 'gflow setup'. Upgrade with 'uv tool upgrade gflow-cli'? [y/N]: "
   IFS= read -r reply || exit 130
@@ -251,10 +252,10 @@ elif is_interactive; then
       read_uv_tool_state; CHILD_PATH="$TOOL_BIN_DIR:$UV_DIR:$SAFE_PATH"
       verify_launcher
       [ -f "$UV_GFLOW" ] && [ -x "$UV_GFLOW" ] && PATH="$CHILD_PATH" "$UV_GFLOW" setup --help >/dev/null 2>&1 \
-        || die "Upgraded gflow still lacks 'gflow setup'. Run manually: uv tool upgrade gflow-cli" ;;
-    *) die "Keeping existing gflow-cli. Upgrade later with: uv tool upgrade gflow-cli" ;;
+        || die "Upgraded gflow still lacks 'gflow setup'. Run manually: uv tool upgrade gflow-cli$(unpin_hint)" ;;
+    *) die "Keeping existing gflow-cli. Upgrade later with: uv tool upgrade gflow-cli$(unpin_hint)" ;;
   esac
-else die "Installed gflow-cli lacks 'gflow setup'. Upgrade manually: uv tool upgrade gflow-cli"
+else die "Installed gflow-cli lacks 'gflow setup'. Upgrade manually: uv tool upgrade gflow-cli$(unpin_hint)"
 fi
 
 MISSING_PATH=""

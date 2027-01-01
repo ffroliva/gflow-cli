@@ -33,12 +33,11 @@ def _run_installer(
     installed: bool = False,
     foreign_gflow: bool = False,
     setup_exit: int = 0,
-    setup_stderr: bool = False,
     help_exit: int = 0,
     pinned_spec: str = "",
     extras: str = "",
-    uv_stderr: bool = False,
-    redirect_stderr: bool = False,
+    noisy: str = "",
+    refused_flag: str = "",
 ) -> subprocess.CompletedProcess[str]:
     bindir = tmp_path / "tool bin"
     bindir.mkdir()
@@ -53,7 +52,8 @@ def _run_installer(
     uv.write_text(
         "@echo off\r\n"
         'echo uv %*>>"%INSTALL_CALLS%"\r\n'
-        + ("echo uv diagnostic 1>&2\r\n" if uv_stderr else "")
+        + ("echo uv diagnostic 1>&2\r\n" if noisy == "uv" else "")
+        + (f'echo %*|find "{refused_flag}" >nul && exit /b 2\r\n' if refused_flag else "")
         + 'if "%1 %2 %3"=="tool dir --bin" echo %UV_TOOL_BIN_DIR%\r\n'
         + (
             'if "%1 %2"=="tool list" if exist "%UV_TOOL_BIN_DIR%\\gflow.cmd" '
@@ -68,11 +68,11 @@ def _run_installer(
     gflow.write_text(
         "@echo off\r\n"
         'echo gflow %*>>"%INSTALL_CALLS%"\r\n'
-        f'if "%1"=="--version" echo gflow {version}\r\n'
+        + ("echo gflow diagnostic 1>&2\r\n" if noisy == "gflow" else "")
+        + f'if "%1"=="--version" echo gflow {version}\r\n'
         # Like the real CLI, explain a refusal on stderr: Windows PowerShell 5.1 can throw on it.
         + ('if "%1 %2"=="setup --help" echo Error: refused 1>&2\r\n' if help_exit else "")
         + f'if "%1 %2"=="setup --help" exit /b {help_exit}\r\n'
-        + ('if "%1"=="setup" echo Error: setup findings 1>&2\r\n' if setup_stderr else "")
         + f'if "%1"=="setup" exit /b {setup_exit}\r\n'
         "exit /b 0\r\n",
         encoding="utf-8",
@@ -97,11 +97,12 @@ def _run_installer(
             "$PSNativeCommandUseErrorActionPreference=$true; "
             "& $env:INSTALL_SCRIPT -NonInteractive; exit $LASTEXITCODE",
         ]
-    if redirect_stderr:
+    if noisy:
         env["INSTALL_SCRIPT"] = str(script)
+        # `2>$null` makes Windows PowerShell 5.1 throw on native stderr; a bare `2>&1` does not.
         invocation = [
             "-Command",
-            "& $env:INSTALL_SCRIPT -NonInteractive 2>&1; exit $LASTEXITCODE",
+            "& $env:INSTALL_SCRIPT -NonInteractive 2>$null; exit $LASTEXITCODE",
         ]
     return subprocess.run(
         [powershell, "-NoProfile", *invocation],
@@ -190,46 +191,48 @@ def test_pinned_uv_tool_gives_pin_and_reinstall_command(
     assert not any(line.startswith("uv tool upgrade") for line in calls)
 
 
-def test_range_constraint_keeps_upgrade_guidance(powershell: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("spec", [">=0.100", "<0.124", "==0.123.*", ">=0.100, <0.124"])
+def test_range_constraint_keeps_the_upgrade_and_names_the_way_out(
+    powershell: str, tmp_path: Path, spec: str
+) -> None:
+    result = _run_installer(
+        tmp_path, powershell, installed=True, help_exit=2, pinned_spec=spec, extras="tts, pptx"
+    )
+    assert result.returncode == 11
+    assert "Run uv tool upgrade gflow-cli" in result.stderr
+    assert spec in result.stderr
+    assert 'uv tool install "gflow-cli[tts,pptx]@latest"' in result.stderr
+
+
+def test_older_uv_still_names_the_pin_and_asks_for_extras(powershell: str, tmp_path: Path) -> None:
+    """Older uv reports the pin but refuses `--show-extras`."""
     result = _run_installer(
         tmp_path,
         powershell,
         installed=True,
         help_exit=2,
-        pinned_spec=">=0.100",
+        pinned_spec="==0.123.0",
+        refused_flag="--show-extras",
     )
     assert result.returncode == 11
-    combined = result.stdout + result.stderr
-    assert "uv tool upgrade gflow-cli" in combined
-    assert "install gflow-cli@latest" not in combined
+    assert "pinned to ==0.123.0" in result.stderr
+    assert "uv tool install gflow-cli@latest" in result.stderr
+    assert "cannot list extras" in result.stderr
 
 
-def test_uv_stderr_survives_when_caller_redirects_error_output(
-    powershell: str, tmp_path: Path
-) -> None:
+def test_uv_without_either_list_flag_still_finds_the_tool(powershell: str, tmp_path: Path) -> None:
     result = _run_installer(
-        tmp_path,
-        powershell,
-        installed=True,
-        uv_stderr=True,
-        redirect_stderr=True,
+        tmp_path, powershell, installed=True, refused_flag="--show-version-specifiers"
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
-    assert any("uv tool list" in line for line in calls)
 
 
+@pytest.mark.parametrize("noisy", ["uv", "gflow"])
+@pytest.mark.parametrize("installed", [False, True])
 def test_setup_status_survives_when_caller_redirects_error_output(
-    powershell: str, tmp_path: Path
+    powershell: str, tmp_path: Path, installed: bool, noisy: str
 ) -> None:
-    result = _run_installer(
-        tmp_path,
-        powershell,
-        installed=True,
-        setup_exit=33,
-        setup_stderr=True,
-        redirect_stderr=True,
-    )
+    result = _run_installer(tmp_path, powershell, installed=installed, noisy=noisy, setup_exit=33)
     assert result.returncode == 33, result.stdout + result.stderr
     calls = (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()
     assert "gflow setup --non-interactive" in calls

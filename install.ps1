@@ -47,7 +47,13 @@ try {
     # Windows PowerShell 5.1 turns redirected stderr of a native command into an error under 'Stop'.
     function Invoke-Native { param([scriptblock]$Command) $ErrorActionPreference = 'Continue'; & $Command }
     $toolList = (Invoke-Native { & $uv tool list --show-version-specifiers --show-extras } | Out-String)
-    if ($LASTEXITCODE -ne 0) { $toolList = (Invoke-Native { & $uv tool list } | Out-String) }
+    $extrasNote = ''
+    if ($LASTEXITCODE -ne 0) {
+        # Older uv has no --show-extras, and uv 0.4.0 has neither flag.
+        $extrasNote = ' - this uv cannot list extras, so name any you use, as in "gflow-cli[tts]@latest"'
+        $toolList = (Invoke-Native { & $uv tool list --show-version-specifiers } | Out-String)
+        if ($LASTEXITCODE -ne 0) { $toolList = (Invoke-Native { & $uv tool list } | Out-String) }
+    }
     if ($LASTEXITCODE -ne 0) { throw 'uv could not inspect its installed tools' }
     $toolBin = (Invoke-Native { & $uv tool dir --bin } | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $toolBin -notmatch '^(?:[a-z]:[\\/]|\\\\)') { throw 'uv could not locate its tool launchers' }
@@ -74,15 +80,13 @@ try {
         if ($specLine -match '\[required: ([^\]]+)\]') { $gflowSpec = $Matches[1] }
         if ($specLine -match '\[extras: ([^\]]+)\]') { $gflowExtras = ($Matches[1] -replace '\s*,\s*', ',') }
     }
-    # Only an exact `==` pin makes `uv tool upgrade` futile; a range can still upgrade to a setup-capable release.
+    # Only an exact `==` pin rules every upgrade out; a range can still admit a newer release.
     $gflowPinned = $gflowSpec -match '^==[^,*<>=~!\s]+$'
-    function Get-UpgradeCommand {
-        if ($gflowPinned) {
-            if ($gflowExtras) { return ('uv tool install "gflow-cli[' + $gflowExtras + ']@latest"') }
-            return 'uv tool install gflow-cli@latest'
-        }
-        return 'uv tool upgrade gflow-cli'
-    }
+    # uv keeps a version constraint on upgrade. '@latest' drops it, along with any extra it does not name.
+    $unpin = "uv tool install gflow-cli@latest$extrasNote"
+    if ($gflowExtras) { $unpin = 'uv tool install "gflow-cli[' + $gflowExtras + ']@latest"' }
+    $unpinHint = ''
+    if ($gflowSpec) { $unpinHint = " (if the version constraint $gflowSpec blocks it, run: $unpin)" }
 
     $uvDir = Split-Path -Parent $uv
     foreach ($dir in @($uvDir, $toolBin) | Select-Object -Unique) {
@@ -90,18 +94,17 @@ try {
     }
     $env:PATH = "$toolBin;$uvDir;$env:PATH"
     function Assert-GflowVersion([string]$expected) {
-        $reported = (& $gflow --version | Out-String).Trim()
+        $reported = (Invoke-Native { & $gflow --version } | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or $reported.Split(' ')[-1] -ne $expected) { throw 'gflow version disagrees with uv tool list' }
     }
-    # Windows PowerShell 5.1 turns redirected stderr of a native command into an error under 'Stop'.
-    function Invoke-SetupCheck { $ErrorActionPreference = 'Continue'; & $gflow setup --help *> $null }
+    function Invoke-SetupCheck { Invoke-Native { & $gflow setup --help *> $null } }
     Assert-GflowVersion $version
     Invoke-SetupCheck
     if ($LASTEXITCODE -ne 0) {
         if ($LASTEXITCODE -ne 2) { throw 'Setup check failed. Inspect gflow config list --show-origin before retrying.' }
-        if ($gflowPinned) { throw "gflow-cli is pinned to $gflowSpec, so 'gflow setup' is unavailable. Remove the pin and reinstall: $(Get-UpgradeCommand)" }
+        if ($gflowPinned) { throw "gflow-cli is pinned to $gflowSpec, so 'gflow setup' is unavailable. Remove the pin and reinstall: $unpin" }
         if (!$hasUvTool -or !$interactive -or (Read-Host 'Upgrade with uv tool upgrade gflow-cli? [y/N]') -notmatch '^(y|yes)$') {
-            throw 'Setup unavailable. Run uv tool upgrade gflow-cli and retry.'
+            throw "Setup unavailable. Run uv tool upgrade gflow-cli and retry$unpinHint."
         }
         Invoke-Native { & $uv tool upgrade gflow-cli }
         if ($LASTEXITCODE -ne 0) { throw 'Upgrade failed' }
@@ -109,7 +112,7 @@ try {
         if ($LASTEXITCODE -ne 0 -or $toolList -notmatch '(?im)^gflow-cli\s+v(\S+)') { throw 'Upgrade could not be verified' }
         Assert-GflowVersion $Matches[1]
         Invoke-SetupCheck
-        if ($LASTEXITCODE -ne 0) { throw 'Setup unavailable after upgrade' }
+        if ($LASTEXITCODE -ne 0) { throw "Setup unavailable after upgrade$unpinHint" }
     } elseif ($hasUvTool) { Write-Host 'Keeping your existing installation. To upgrade, run gflow update.' }
     if ($interactive) { Invoke-Native { & $gflow setup } } else { Invoke-Native { & $gflow setup --non-interactive } }
     exit $LASTEXITCODE
