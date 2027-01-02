@@ -1425,3 +1425,10 @@ class TestImageGenerationTransportTelemetry:
             await client.generate_image(project_id="proj-1", req=_make_req())
 
         assert noted == []
+
+
+@pytest.mark.parametrize("prefix", ["asb", "rd-asb"])
+def test_an_asb_token_is_cut_from_a_route(prefix: str) -> None:
+    """GHSA-pwg7-8jv5-fv5w: the redirect target ``rd-asb`` carries the token too."""
+    url = f"https://lh3.google.com/{prefix}/SECRETTOKEN=s0?a=1"
+    assert _strip_query(url) == f"https://lh3.google.com/{prefix}/<redacted>"

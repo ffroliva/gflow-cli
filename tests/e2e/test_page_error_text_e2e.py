@@ -41,3 +41,26 @@ async def test_a_covered_button_does_not_quote_the_link_over_it() -> None:
     assert _SIGNATURE not in str(ambiguous.value)
     assert "navigated to" in str(elsewhere.value)
     assert _SIGNATURE not in str(elsewhere.value)
+
+
+async def test_an_asb_image_link_stays_out_of_the_error() -> None:
+    """GHSA-pwg7-8jv5-fv5w: the covering image and the frame picker's own selector."""
+    cover = "position:fixed;inset:0;width:100%;height:100%"
+    page_html = (
+        '<button id="b">Go</button>'
+        f'<img src="https://flow.google.com/asb/FAKEASBCOVER=s512-rw" style="{cover}">'
+    )
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch()
+        page = await browser.new_page()
+        await page.route("**/*", lambda route: route.abort())
+        await page.set_content(page_html, wait_until="commit")
+        with pytest.raises(Exception) as covered:
+            await page.click("#b", timeout=1500)
+        with pytest.raises(Exception) as missing:
+            await page.click("img[src$='/asb/FAKEASBSELECTOR']", timeout=1500)
+        await browser.close()
+    assert "intercepts pointer events" in str(covered.value)
+    assert "Timeout" in str(missing.value)
+    assert "FAKEASBCOVER" not in str(covered.value)
+    assert "FAKEASBSELECTOR" not in str(missing.value)

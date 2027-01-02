@@ -12,6 +12,12 @@ SENSITIVE_URL_KEYS = {"fifeurl", "fife_url", "signedurl", "downloadurl", "mediau
 SENSITIVE_QUERY_KEYS = ("signature=", "x-goog-signature=", "x-goog-credential=", "expires=")
 _REDACTED_URL = "<redacted:url>"
 _REDACTED_TOKEN = "<redacted:token>"  # noqa: S105  # the placeholder, not a credential
+# An image path that grants access by itself: "/asb/<token>", and "/rd-asb/<token>" that it
+# redirects to. Stops at a JSON or markup delimiter, so the rest of a compact reply survives.
+# shortcut: a folder literally named "asb" is redacted too; require a token length once real
+# token lengths are measured.
+ASB_PATH = r"/(?:rd-)?asb/"
+ASB_ID = r"""[^\s"'\\,\]<>]+"""
 _COOKIE_NAME = re.compile(
     r"__Secure-[\w.-]+|[HSOL]?SID|NID|S?APISID|SIDCC|AEC|COMPASS", re.IGNORECASE
 )
@@ -33,11 +39,13 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     # flow.google.com batchexecute material, shapes measured 2026-10-16
     # (docs/superpowers/spikes/2026-10-16-migrated-character-lifecycle-wire.md).
-    # `lh3.googleusercontent.com/asb/…` grants access by its path alone — there is
-    # no `Signature=` for the signed-query pattern below to key on. It stops at a JSON
-    # delimiter, so the rest of a compact reply survives.
+    # An asb link: there is no `Signature=` for the signed-query pattern below to key on.
+    # Any host, or none: a selector quotes the bare path (GHSA-pwg7-8jv5-fv5w).
     (
-        re.compile(r"https?://lh\d\.googleusercontent\.com/asb/[^\s\"'\\,\]]+", re.IGNORECASE),
+        re.compile(
+            rf"""(?:https?://[^\s"'<>\\/]+)?{ASB_PATH}{ASB_ID}""",
+            re.IGNORECASE,
+        ),
         _REDACTED_URL,
     ),
     # The `at` XSRF value: 28 token chars measured, ':' (or '%3A' in a form body), ms
@@ -248,8 +256,8 @@ def redact_error_detail(detail: str, *, mode: PromptMode = "store") -> str:
     prompt-derived names and catalog listings. In store mode and for diagnostics,
     this scrubs bearer/SAPISIDHASH/cookie-pair secrets, URL credentials,
     flow.google.com's ``at`` XSRF value and ``0cAF…`` / ``03AF…`` reCAPTCHA tokens, and account
-    addresses; drops URLs carrying signed-query material and ``lh*…/asb/`` capability
-    links; and truncates post-redaction as defense-in-depth against a scrub bypass.
+    addresses; drops URLs carrying signed-query material and ``/asb/`` and ``/rd-asb/``
+    capability links; and truncates post-redaction as defense-in-depth against a scrub bypass.
     """
     if mode == "redacted":
         return "sha256:" + hashlib.sha256(detail.encode("utf-8", errors="replace")).hexdigest()

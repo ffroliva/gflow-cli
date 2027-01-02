@@ -172,6 +172,22 @@ class TestBatchexecuteSecrets:
         assert "ANfakeASB" not in out
         assert out == "download <redacted:url> failed"
 
+    @pytest.mark.parametrize(
+        "link",
+        [
+            "https://flow.google.com/asb/ANfakeASB-0000=s512-rw",
+            "https://lh3.google.com/rd-asb/ANfakeASB-0000=s0",
+            "/asb/ANfakeASB-0000",
+        ],
+    )
+    def test_an_asb_link_is_scrubbed_on_any_host_and_as_a_path(self, link: str) -> None:
+        """GHSA-pwg7-8jv5-fv5w: the token is the capability, whatever serves it."""
+        assert scrub_secrets(f"img[src$='{link}']") == "img[src$='<redacted:url>']"
+
+    def test_an_already_redacted_asb_route_is_kept(self) -> None:
+        route = "https://flow.google.com/asb/<redacted>"
+        assert scrub_secrets(route) == route
+
     def test_a_flow_media_id_survives(self) -> None:
         """Review of slice 1: a generic "120+ token chars" rule erased Flow media ids
         (162 chars, the token alphabet), and the billed-but-not-downloaded message names
