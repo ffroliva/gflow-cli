@@ -7,6 +7,7 @@ bodies are unchanged.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from contextlib import contextmanager
 from dataclasses import replace as _dataclass_replace
@@ -46,6 +47,7 @@ from gflow_cli.api.video import (
     VideoStatus,
     parse_video_status,
 )
+from gflow_cli.data.redaction import ASB_PATH
 from gflow_cli.errors import (
     CONTENT_SAFETY_REASONS,
     ConfigurationError,
@@ -236,7 +238,8 @@ def _strip_query(url: str) -> str:
     """
     parts = urlsplit(url)
     # An ``/asb/<token>`` path is itself the capability to fetch the image: keep it out too.
-    path = "/asb/<redacted>" if parts.path.startswith("/asb/") else parts.path
+    asb = re.match(ASB_PATH, parts.path)
+    path = f"{asb[0]}<redacted>" if asb else parts.path
     return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], path, "", ""))
 
 

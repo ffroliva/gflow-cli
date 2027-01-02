@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Image links under `/asb/` are redacted on any host (GHSA-pwg7-8jv5-fv5w).** Redaction knew
+  only `lh<digit>.googleusercontent.com`. It now also covers `flow.google.com/asb/…`, the
+  `lh3.google.com/rd-asb/…` redirect target and bare `/asb/…` paths, in errors, logs, debug
+  files, download error routes and `gflow logs clean`. Reported by @metaxylen.
+
 ### Fixed
 
 - **Installer guidance for pinned uv tools and redirected stderr (#2373).** `uv tool upgrade`

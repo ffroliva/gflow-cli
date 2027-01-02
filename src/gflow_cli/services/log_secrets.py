@@ -18,7 +18,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from gflow_cli.data.redaction import SENSITIVE_QUERY_KEYS
+from gflow_cli.data.redaction import ASB_ID, ASB_PATH, SENSITIVE_QUERY_KEYS
 
 _GONE = "<redacted:secret>"
 _JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
@@ -34,7 +34,8 @@ _SECRETS = re.compile(
     r"""|(?P<auth>\b(?:Bearer|SAPISIDHASH)\s+)[A-Za-z0-9._~+/=-]{20,}"""
     r"""|(?P<pair>(?<![\w.])(?:__Secure-next-auth\.session-token(?:\.\d+)?|__Secure-[13]P[A-Z]{3,10}"""
     r"""|SAPISID|APISID|SSID|HSID|OSID|LSID|SIDCC|SID|NID)=)(?!<redacted)[^\s;,"'\\]{10,}"""
-    r"""|(?P<link>https?://)[^\s"'<>\\]+""",
+    r"""|(?P<link>https?://)[^\s"'<>\\]+"""
+    rf"""|(?P<asb>{ASB_PATH}){ASB_ID}""",
     re.IGNORECASE,
 )
 
@@ -57,12 +58,14 @@ def redact_line(line: str) -> tuple[str, int]:
         nonlocal found
         if match["link"]:
             lowered = match[0].lower()
-            if "/asb/" not in lowered and not any(k in lowered for k in SENSITIVE_QUERY_KEYS):
+            if not re.search(ASB_PATH, lowered) and not any(
+                k in lowered for k in SENSITIVE_QUERY_KEYS
+            ):
                 return match[0]
             found += 1
             return "<redacted:url>"
         found += 1
-        kept = match["cookies"] or match["header"] or match["auth"] or match["pair"]
+        kept = match["cookies"] or match["header"] or match["auth"] or match["pair"] or match["asb"]
         return f"{kept}{_GONE}"
 
     return _SECRETS.sub(replace, line), found
